@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-<title>肆參建築師事務所 · 記帳</title>
+<title>肆參建築師事務所 · 設帳書審記帳</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -11,61 +11,90 @@
     --bg:#f7f6f1; --card:#fff; --line:#e7e5dd; --line2:#d8d6cc;
     --text:#1f2421; --muted:#6b6a64; --hint:#a3a29b;
     --inc:#15803d; --exp:#b91c1c; --green:#0f6e56; --dark:#1f2421;
+    --warn-bg:#fffbeb; --warn-bd:#fcd34d; --warn-tx:#92400e;
+    --info-bg:#eff6ff; --info-bd:#bfdbfe; --info-tx:#1e40af;
+    --err-bg:#fef2f2; --err-bd:#fca5a5; --err-tx:#991b1b;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   body{margin:0;background:var(--bg);font-family:'Noto Sans TC',system-ui,sans-serif;color:var(--text);}
-  #app{max-width:560px;margin:0 auto;padding:0 14px 60px;}
+  #app{max-width:600px;margin:0 auto;padding:0 14px 64px;}
   .center{text-align:center;padding:70px 20px;color:var(--hint);}
-  header{display:flex;justify-content:space-between;align-items:center;padding:18px 0 14px;flex-wrap:wrap;gap:6px;}
+  header{display:flex;justify-content:space-between;align-items:center;padding:18px 0 12px;flex-wrap:wrap;gap:6px;}
   .brand{font-size:19px;font-weight:700;letter-spacing:.5px;}
+  .sync-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
   .sync{font-size:12px;color:var(--inc);background:#dcfce7;padding:3px 9px;border-radius:20px;}
+  .sync.saving{color:#92400e;background:#fef3c7;}
   .who{font-size:12px;color:var(--muted);}
   .who b{color:var(--text);}
   .logout{font-size:12px;color:var(--exp);background:none;border:none;cursor:pointer;text-decoration:underline;padding:0;margin-left:8px;}
-  .tabs{display:flex;gap:6px;margin-bottom:16px;background:#f1efe8;padding:4px;border-radius:12px;}
-  .tab{flex:1;padding:9px 0;border:none;background:transparent;border-radius:8px;font-size:14px;cursor:pointer;color:var(--muted);font-weight:500;font-family:inherit;}
+  .tabs{display:flex;gap:4px;margin-bottom:16px;background:#f1efe8;padding:4px;border-radius:12px;}
+  .tab{flex:1;padding:9px 2px;border:none;background:transparent;border-radius:8px;font-size:13px;cursor:pointer;color:var(--muted);font-weight:500;font-family:inherit;white-space:nowrap;}
   .tab.active{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;}
-  .field{margin-bottom:14px;}
-  label.lbl{display:block;font-size:13px;color:var(--muted);margin-bottom:6px;}
-  input,select{width:100%;padding:11px 12px;border:1px solid var(--line2);border-radius:10px;font-size:15px;background:#fff;outline:none;font-family:inherit;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;}
+  .field{margin-bottom:13px;}
+  label.lbl{display:block;font-size:13px;color:var(--muted);margin-bottom:5px;}
+  input,select{width:100%;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;font-size:15px;background:#fff;outline:none;font-family:inherit;}
+  input[type="checkbox"]{width:auto;padding:0;margin:0 6px 0 0;transform:scale(1.15);vertical-align:middle;}
   .seg{display:flex;gap:8px;}
-  .segbtn{flex:1;padding:10px 0;border:1px solid var(--line2);border-radius:10px;background:#fff;font-size:15px;cursor:pointer;color:var(--muted);font-weight:500;font-family:inherit;}
+  .segbtn{flex:1;padding:9px 6px;border:1px solid var(--line2);border-radius:10px;background:#fff;font-size:14px;cursor:pointer;color:var(--muted);font-weight:500;font-family:inherit;}
   .segbtn.exp{background:#fef2f2;border-color:#fca5a5;color:var(--exp);}
   .segbtn.inc{background:#f0fdf4;border-color:#86efac;color:var(--inc);}
+  .segbtn.on{background:#1f2421;border-color:#1f2421;color:#fff;}
   .row{display:flex;gap:10px;align-items:center;}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
   .primary{flex:1;padding:12px 0;background:var(--dark);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;}
-  .ghost{padding:12px 18px;background:#f1efe8;color:var(--muted);border:none;border-radius:10px;font-size:15px;cursor:pointer;font-family:inherit;}
-  .export{width:100%;padding:12px 0;background:var(--green);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:14px;font-family:inherit;}
+  .ghost{padding:11px 16px;background:#f1efe8;color:var(--muted);border:none;border-radius:10px;font-size:14px;cursor:pointer;font-family:inherit;}
+  .export{width:100%;padding:11px 0;background:var(--green);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:10px;font-family:inherit;}
+  .export.sec{background:#334155;}
+  .export.warn{background:#b45309;}
   .filters{display:flex;gap:10px;margin-bottom:14px;}
   .filters select{flex:1;}
-  .statrow{display:flex;gap:10px;margin-bottom:14px;}
-  .stat{flex:1;background:#f7f6f1;border:1px solid var(--line);border-radius:12px;padding:12px 10px;text-align:center;}
-  .stat .l{font-size:12px;color:var(--muted);margin-bottom:4px;}
-  .stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;}
+  .statrow{display:flex;gap:8px;margin-bottom:14px;}
+  .stat{flex:1;background:#f7f6f1;border:1px solid var(--line);border-radius:12px;padding:11px 8px;text-align:center;min-width:0;}
+  .stat .l{font-size:11.5px;color:var(--muted);margin-bottom:4px;}
+  .stat .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;word-break:break-all;}
   .list{display:flex;flex-direction:column;gap:8px;}
-  .empty{text-align:center;color:var(--hint);padding:30px;font-size:14px;}
-  .item{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;}
+  .empty{text-align:center;color:var(--hint);padding:26px;font-size:14px;}
+  .item{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 13px;}
   .item .main{flex:1;min-width:0;}
-  .item .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
-  .item .cat{font-size:15px;font-weight:600;}
-  .item .amt{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;}
-  .item .sub{font-size:12.5px;color:#8a8980;margin-top:3px;}
+  .item .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .item .cat{font-size:14.5px;font-weight:600;}
+  .item .amt{font-size:15.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .item .sub{font-size:12px;color:#8a8980;margin-top:3px;line-height:1.5;}
   .item .note{color:var(--hint);}
-  .actions{display:flex;gap:4px;margin-left:10px;}
-  .mini{padding:5px 9px;background:#f1efe8;border:none;border-radius:8px;font-size:13px;cursor:pointer;color:var(--muted);font-family:inherit;}
+  .actions{display:flex;gap:4px;margin-left:8px;}
+  .mini{padding:5px 9px;background:#f1efe8;border:none;border-radius:8px;font-size:12.5px;cursor:pointer;color:var(--muted);font-family:inherit;}
   .mini.del{color:var(--exp);}
-  .sumhead{font-size:15px;font-weight:700;margin-bottom:12px;}
-  .sumrow{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f1efe8;font-size:15px;}
-  .tag{font-size:11px;color:#8a8980;margin-left:8px;background:#f1efe8;padding:2px 6px;border-radius:6px;}
+  .mini.hi{background:#dcfce7;color:var(--inc);font-weight:600;}
+  .sumhead{font-size:15px;font-weight:700;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
+  .sumrow{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #f1efe8;font-size:14px;gap:8px;}
+  .sumrow:last-child{border-bottom:none;}
+  .tag{font-size:11px;color:#6b6a64;margin-left:6px;background:#f1efe8;padding:2px 6px;border-radius:6px;display:inline-block;}
+  .tag.warn{background:#fef3c7;color:#92400e;}
+  .tag.inc{background:#dcfce7;color:#15803d;}
+  .tag.exp{background:#fee2e2;color:#991b1b;}
+  .tag.info{background:#dbeafe;color:#1e40af;}
+  .banner{border-radius:10px;padding:11px 13px;font-size:12.5px;line-height:1.65;margin-bottom:12px;}
+  .banner.warn{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-tx);}
+  .banner.info{background:var(--info-bg);border:1px solid var(--info-bd);color:var(--info-tx);}
+  .banner.err{background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err-tx);}
+  .banner.ok{background:#f0fdf4;border:1px solid #86efac;color:#166534;}
+  .pillbtn{display:inline-block;padding:5px 10px;margin:4px 4px 0 0;border-radius:16px;border:1px solid var(--line2);background:#fff;font-size:12.5px;cursor:pointer;font-family:inherit;color:var(--text);}
+  .pillbtn.active{background:var(--dark);color:#fff;border-color:var(--dark);}
   .taxrow{padding:10px 0;border-bottom:1px solid #f1efe8;}
   .taxrow:last-child{border-bottom:none;}
   .taxrow .tname{font-size:14px;font-weight:600;margin-bottom:3px;}
   .taxrow .tdesc{font-size:12.5px;color:var(--muted);line-height:1.6;}
   .taxrow .tval{font-weight:700;color:var(--text);}
-  .taxnote{font-size:11.5px;color:var(--hint);line-height:1.7;margin-top:10px;}
+  .taxnote{font-size:11.5px;color:var(--hint);line-height:1.7;margin-top:8px;}
+  .pnl-table{width:100%;border-collapse:collapse;font-size:13px;}
+  .pnl-table th,.pnl-table td{padding:7px 4px;border-bottom:1px solid #f1efe8;text-align:right;font-variant-numeric:tabular-nums;}
+  .pnl-table th:first-child,.pnl-table td:first-child{text-align:left;}
+  .pnl-table th{font-size:12px;color:var(--muted);font-weight:600;background:#faf9f5;}
+  .pnl-table tr.total td{font-weight:700;border-top:2px solid var(--line2);background:#faf9f5;}
+  .toggle-link{background:none;border:none;color:var(--green);font-size:13px;font-weight:600;cursor:pointer;padding:4px 0;font-family:inherit;margin-bottom:10px;}
+  .subpanel{background:#faf9f5;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:13px;}
   footer{margin-top:22px;font-size:12px;color:var(--hint);text-align:center;line-height:1.7;}
-  /* login */
   .login{max-width:380px;margin:80px auto;text-align:center;padding:0 20px;}
   .login h1{font-size:22px;margin-bottom:8px;}
   .login p{color:var(--muted);font-size:14px;margin-bottom:28px;line-height:1.7;}
@@ -78,18 +107,14 @@
 <body>
 <div id="app"><div class="center">載入中…</div></div>
 
-<!-- ============================================================
-     ↓↓↓ 第 1 步:把你的 Firebase 設定貼在這裡 ↓↓↓
-     (步驟教學在對話裡,照著做就會拿到這段)
-============================================================ -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, onSnapshot }
+import { getFirestore, doc, setDoc, onSnapshot }
   from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-// ====== 把下面這段換成你自己的 firebaseConfig ======
+// ====== Firebase 設定 (保留原設定，100% 相容既有雲端資料) ======
 const firebaseConfig = {
   apiKey: "AIzaSyCwQ36HdIH2SyOrdScuqM7HPzJO9DakBjI",
   authDomain: "fee-24054.firebaseapp.com",
@@ -98,67 +123,180 @@ const firebaseConfig = {
   messagingSenderId: "1049787446367",
   appId: "G-3TZLBL2XM9"
 };
-// ===================================================
 
 const CONFIG_OK = !firebaseConfig.apiKey.includes("貼上");
 
-// ===== App 主程式 =====
+// ===== 國稅局「執行業務所得損益計算表」標準費用代碼 =====
+const PNL_CODES = [
+  {code:"01", name:"(01) 薪資支出"},
+  {code:"02", name:"(02) 材料費"},
+  {code:"03", name:"(03) 租金及權利金支出"},
+  {code:"04", name:"(04) 旅費"},
+  {code:"05", name:"(05) 伙食費"},
+  {code:"06", name:"(06) 進修訓練費"},
+  {code:"07", name:"(07) 郵電費"},
+  {code:"08", name:"(08) 修繕費"},
+  {code:"09", name:"(09) 廣告費"},
+  {code:"10", name:"(10) 保險費"},
+  {code:"11", name:"(11) 交際費"},
+  {code:"12", name:"(12) 職工福利費"},
+  {code:"13", name:"(13) 水電瓦斯費"},
+  {code:"14", name:"(14) 稅捐"},
+  {code:"15", name:"(15) 書報雜誌"},
+  {code:"16", name:"(16) 燃料費"},
+  {code:"17", name:"(17) 折舊"},
+  {code:"18", name:"(18) 損害賠償"},
+  {code:"19", name:"(19) 複委託費"},
+  {code:"20", name:"(20) 捐贈"},
+  {code:"99", name:"(99) 其他費用或損失"},
+];
+
+// 預設科目 (新帳號使用；舊帳號會完整保留既有雲端科目)
 const DEFAULT_CATEGORIES = [
-  {id:"c1",name:"伙食費",type:"expense"},
-  {id:"c2",name:"雜項購置",type:"expense"},
-  {id:"c3",name:"旅費",type:"expense"},
-  {id:"c4",name:"文具用品及印刷",type:"expense"},
-  {id:"c5",name:"燃料費(油資)",type:"expense"},
-  {id:"c6",name:"什費(其他費用)",type:"expense"},
-  {id:"c7",name:"交際費",type:"expense"},
-  {id:"c8",name:"修繕費",type:"expense"},
-  {id:"c9",name:"交通費",type:"expense"},
-  {id:"c10",name:"勞務費",type:"expense"},
+  {id:"c1",name:"伙食費",type:"expense",taxCode:"05"},
+  {id:"c2",name:"雜項購置",type:"expense",taxCode:"99"},
+  {id:"c3",name:"旅費",type:"expense",taxCode:"04"},
+  {id:"c4",name:"文具用品及印刷",type:"expense",taxCode:"99"},
+  {id:"c5",name:"燃料費(油資)",type:"expense",taxCode:"16"},
+  {id:"c6",name:"什費(其他費用)",type:"expense",taxCode:"99"},
+  {id:"c7",name:"交際費",type:"expense",taxCode:"11"},
+  {id:"c8",name:"修繕費",type:"expense",taxCode:"08"},
+  {id:"c9",name:"交通費",type:"expense",taxCode:"99"},
+  {id:"c10",name:"勞務費",type:"expense",taxCode:"99"},
   {id:"c11",name:"設計費",type:"income"},
 ];
 
-// 113年度執行業務所得查核辦法/建築師費用標準:各科目報帳上限參考
-const TAX_LIMITS = {
-  "伙食費": {kind:"fixed", label:"每人每月 3,000 元為限(含加班誤餐費)。注意:獨資執業者本人不得列報自己的伙食費,僅適用實際受僱員工;合夥執行業務者,契約有訂定薪資者始得依規定列支", note:"查核辦法§20-1"},
-  "旅費": {kind:"fixed", label:"此上限僅適用「膳宿雜費」(三餐/住宿/雜支):國內每人每日 700 元(本人/經理以上)、600 元(其他職員);國外依中央機關出差生活費日支數額認定。機票、高鐵、車資等交通費本身採實支實付,憑合法憑證(電子機票、登機證、收據)全額核實認列,不受此定額限制", note:"查核辦法§20"},
-  "交際費": {kind:"percent", rate:0.07, label:"業務收入 × 7%(建築師業適用)", note:"查核辦法§25"},
-  "修繕費": {kind:"note", label:"耐用年限不及2年、或金額不超過80,000元者,可以成本列為當年度費用;超過者須資本化按耐用年數分年提列折舊,不得列為當年費用", note2:"查核辦法§23"},
-  "雜項購置": {kind:"note", label:"耐用年限不及2年、或金額不超過80,000元者,可以成本列為當年度費用;超過者須資本化按耐用年數分年提列折舊", note2:"查核辦法§23"},
-  "文具用品及印刷": {kind:"note", label:"無單獨金額上限,取具合法憑證且與業務相關即可核實認列"},
-  "什費(其他費用)": {kind:"note", label:"無單獨金額上限,取具合法憑證且與業務相關即可核實認列"},
-  "交通費": {kind:"note", label:"與業務相關並取具憑證即可;屬汽車相關費用者以1輛列入財產目錄為限,業務家庭合用以1/2認列", note2:"查核辦法§15、§30"},
-  "燃料費(油資)": {kind:"note", label:"屬汽車相關費用,以1輛列入財產目錄為限,業務家庭合用以1/2認列", note2:"查核辦法§15、§30"},
-  "勞務費": {kind:"note", label:"無單獨金額上限,核實認列;支付複委託費不得超過原取得報酬,超出部分不予認定", note2:"查核辦法§32"},
-  "租金支出": {kind:"note", label:"取具租賃契約及收據核實認列;若辦公室與住家合用而無法明確劃分面積,以1/2認列;若能劃分,依實際使用面積比例計算", note2:"查核辦法§15、§19"},
-  "電話費": {kind:"note", label:"與住家合用者,相關費用以1/2認列;專供業務使用之電話號碼得全額認列", note2:"查核辦法§15"},
-  "水電瓦斯費": {kind:"note", label:"業務與家庭合用、無法明確劃分者,以1/2認列", note2:"查核辦法§26"},
-  "捐贈": {kind:"percentNet", rate:0.10, label:"對教育、文化、公益、慈善機構或團體之捐贈,不得超過執行業務所得 × 10%;對國防、勞軍及政府之捐獻不受金額限制", note:"查核辦法§33-1"},
-};
-// 依法設帳、書面審核純益率申報時,建築師業別適用純益率
-const BOOK_REVIEW_MARGIN = 0.20;
+// 建築師標準報稅科目 (供舊帳號一鍵補齊，不影響既有科目)
+const STANDARD_ARCH_CATEGORIES = [
+  {name:"複委託費",type:"expense",taxCode:"19"},
+  {name:"薪資支出",type:"expense",taxCode:"01"},
+  {name:"租金支出",type:"expense",taxCode:"03"},
+  {name:"郵電費(電話/網路)",type:"expense",taxCode:"07"},
+  {name:"水電瓦斯費",type:"expense",taxCode:"13"},
+  {name:"保險費",type:"expense",taxCode:"10"},
+  {name:"進修訓練費",type:"expense",taxCode:"06"},
+  {name:"稅捐",type:"expense",taxCode:"14"},
+  {name:"書報雜誌",type:"expense",taxCode:"15"},
+  {name:"職工福利",type:"expense",taxCode:"12"},
+  {name:"廣告費",type:"expense",taxCode:"09"},
+  {name:"捐贈(公益慈善)",type:"expense",taxCode:"20"},
+  {name:"捐贈(國防勞軍政府)",type:"expense",taxCode:"20"},
+  {name:"監造費",type:"income"},
+  {name:"規劃/諮詢費",type:"income"},
+  {name:"利息/補助款收入",type:"income"},
+];
 
+// 依科目名稱推斷國稅局損益表代碼 (相容舊科目)
+function inferTaxCode(cat){
+  if(!cat || cat.type==="income") return "";
+  if(cat.taxCode) return cat.taxCode;
+  const n = cat.name || "";
+  if(n.includes("薪資")) return "01";
+  if(n.includes("材料")) return "02";
+  if(n.includes("租金")||n.includes("權利金")) return "03";
+  if(n.includes("旅費")) return "04";
+  if(n.includes("伙食")) return "05";
+  if(n.includes("進修")||n.includes("訓練")) return "06";
+  if(n.includes("郵電")||n.includes("電話")||n.includes("網路")) return "07";
+  if(n.includes("修繕")) return "08";
+  if(n.includes("廣告")) return "09";
+  if(n.includes("保險")) return "10";
+  if(n.includes("交際")) return "11";
+  if(n.includes("職工福利")) return "12";
+  if(n.includes("水電")||n.includes("瓦斯")) return "13";
+  if(n.includes("稅捐")) return "14";
+  if(n.includes("書報")||n.includes("雜誌")) return "15";
+  if(n.includes("燃料")||n.includes("油資")) return "16";
+  if(n.includes("折舊")) return "17";
+  if(n.includes("損害賠償")) return "18";
+  if(n.includes("複委託")) return "19";
+  if(n.includes("捐贈")) return "20";
+  return "99";
+}
+
+function isHomeShareCandidate(catName){
+  return /水電|瓦斯|電話|郵電|網路|燃料|油資|汽車|租金|稅捐/.test(catName||"");
+}
+
+// 113年度執行業務所得查核辦法/建築師費用標準 (已校正法規)
+const TAX_LIMITS = {
+  "01": {label:"獨資建築師本人不得列報薪資；聯合執業者須於契約訂定且不超過同業標準。員工薪資須有給付事實、扣繳申報及勞健保佐證", note:"查核辦法§18"},
+  "03": {label:"獨資使用本人自有房屋不得列報租金。租用房屋與住家合用者，按實際使用面積比例計算；預付跨年租金應遞延", note:"查核辦法§15、§19"},
+  "04": {label:"國內出差「交通費、住宿費」憑合法憑證核實認列（無定額限制）；「膳雜費」每日上限：本人/經理以上 700 元、其他職員 600 元。國外出差膳宿雜費依中央機關日支數額表認定。均須填具出差報告單", note:"查核辦法§20"},
+  "05": {label:"每人每月 3,000 元為限（含加班誤餐費）。注意：獨資建築師本人不得列報自己的伙食費，僅適用實際受僱員工；合夥契約有訂薪資者始得列支", note:"查核辦法§20-1"},
+  "06": {label:"與執業相關之進修訓練費，取具合法憑證核實認列", note:"查核辦法§14"},
+  "07": {label:"郵電費（電話/網路/郵資）。與住家合用之電話費以 1/2 認列；請勿與水電瓦斯費混淆", note:"查核辦法§15"},
+  "08": {label:"耐用年限不及 2 年，或金額不超過 80,000 元者，得列為當年費用；超過者須資本化列入財產目錄分年提列折舊", note:"查核辦法§23"},
+  "09": {label:"與業務相關核實認列；租用場地裝置廣告依約定期間分年攤提", note:"查核辦法§23-1"},
+  "10": {label:"投保單位負擔之員工勞健保核實認列；員工團保每人每月 2,000 元內免計薪資。負責人、合夥人及員工「自行負擔」之勞健保不得列報", note:"查核辦法§24"},
+  "11": {label:"核定執行業務收入 × 7%（建築師業適用），超限部分須自行調整剔除", note:"查核辦法§25"},
+  "12": {label:"核定執行業務收入 × 2%，超限部分須自行調整剔除", note:"查核辦法§25-1"},
+  "13": {label:"執行業務與家庭合用且無法明確劃分者，以 1/2 認列", note:"查核辦法§26"},
+  "14": {label:"自有房屋供本人執業使用者，該房地之地價稅、房屋稅得按使用面積比例列支；罰鍰不得列報", note:"查核辦法§27"},
+  "15": {label:"與執業相關之專業書籍雜誌，取具憑證核實認列", note:"查核辦法§14"},
+  "16": {label:"汽車相關費用以 1 輛列入財產目錄為限（2 輛以上須提事實證明）；與家庭合用者以 1/2 認列", note:"查核辦法§15、§30"},
+  "17": {label:"固定資產一律採平均法依耐用年數表提列折舊；新購乘人小客車成本以 250 萬元為限；房屋與住家合用按面積比例或 1/2 認列", note:"查核辦法§30"},
+  "19": {label:"支付複委託費不得超過原取得報酬，超出部分不予認定；單筆達 10 萬元以上應檢附合約書供核，並保留資金流程佐證及依法扣繳", note:"查核辦法§32"},
+  "20": {label:"對教育、文化、公益、慈善機構捐贈上限＝(核定收入－不含公益捐贈之各項損費) ÷ 1.1 × 10%；對國防、勞軍及政府捐獻無上限", note:"查核辦法§33-1"},
+  "99": {label:"文具印刷、雜項購置（≤80,000元）、勞務費、交通費等其他必要費用，取具合法憑證且與業務相關即可核實認列；退修金請勿混列於此", note:"查核辦法§14、§23"},
+};
+
+const DEFAULT_SETTINGS = {
+  bookReviewRate: 20,      // 建築師書審純益率標準 (%)，預設 20%
+  orgType: "sole",         // sole: 獨資, partnership: 合夥
+  staffCount: 0,           // 受僱員工人數 (影響伙食費上限)
+  voluntaryPension: {},    // { "114": 50000 } 獨資 6% 自願提繳退休金 (業務收入減項)
+};
+
+// ===== 工具函式 =====
 const toMinguo = iso => { const d=new Date(iso+"T00:00:00"); return `${d.getFullYear()-1911}/${d.getMonth()+1}/${d.getDate()}`; };
 const minguoYear = iso => new Date(iso+"T00:00:00").getFullYear()-1911;
 const monthKey = iso => iso.slice(0,7);
-const fmt = n => new Intl.NumberFormat("zh-TW").format(Math.round(n));
+const fmt = n => new Intl.NumberFormat("zh-TW").format(Math.round(n||0));
 const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const el = document.getElementById("app");
+
+function blankForm(){
+  return {
+    date: todayISO(), type:"expense", cat:"", amount:"", note:"",
+    ratio:"100", withholding:"", travelSub:"transport_lodging", travelDays:"1",
+    passThrough:false, voucherNo:"", counterparty:"", payMethod:"", project:""
+  };
+}
+function blankAsset(){
+  return {
+    name:"", date:todayISO(), cost:"", years:"5", salvage:"0", isCar:false, ratio:"100", note:""
+  };
+}
 
 // ===== 狀態 =====
 let state = {
-  user:null, records:[], categories:DEFAULT_CATEGORIES,
-  tab:"entry", editingId:null, filterYear:"all", filterMonth:"all",
-  f:{date:todayISO(),type:"expense",cat:"",amount:"",note:""},
-  newCat:{name:"",type:"expense"},
+  user:null,
+  records:[],
+  categories:DEFAULT_CATEGORIES,
+  assets:[],
+  settings:{...DEFAULT_SETTINGS},
+  lastUpdatedAt:0,
+  tab:"entry",
+  editingId:null,
+  editingAssetId:null,
+  showExtra:false,
+  filterYear:"all",
+  filterMonth:"all",
+  f:blankForm(),
+  af:blankAsset(),
+  newCat:{name:"",type:"expense",taxCode:"99"},
+  backupInfo:null,
+  rawDocBytes:0,
 };
 let app, auth, db, unsub=null, saving=false;
 
-// ===== 沒設定就顯示提示 =====
+// ===== 初始化 Firebase =====
 if(!CONFIG_OK){
   el.innerHTML = `<div class="setup-warn">
     <b>尚未填入 Firebase 設定</b><br>
-    請打開 <code>index.html</code>,把上方 <code>firebaseConfig</code> 那一段換成你在
-    Firebase 主控台拿到的設定,再重新上傳。詳細步驟在和 Claude 的對話裡。
+    請打開 <code>index.html</code>，填入你的 <code>firebaseConfig</code>。
   </div>`;
 } else {
   app = initializeApp(firebaseConfig);
@@ -170,161 +308,789 @@ if(!CONFIG_OK){
   });
 }
 
+// ===== 雲端同步 + 自動本機備份 =====
+function backupKeyV1(uid){ return "fee43_pre_v2_backup_" + uid; }
+function backupKeyLatest(uid){ return "fee43_latest_backup_" + uid; }
+
 function subscribe(uid){
   if(unsub) unsub();
   const ref = doc(db,"ledgers",uid);
   unsub = onSnapshot(ref, snap=>{
     if(snap.exists()){
       const d = snap.data();
-      state.records = d.records||[];
-      state.categories = (d.categories&&d.categories.length)?d.categories:DEFAULT_CATEGORIES;
+      // 自動建立「升級前原始雲端資料」本機備份 (僅在第一次讀取時存檔，不覆寫)
+      try{
+        const rawJson = JSON.stringify(d);
+        state.rawDocBytes = new Blob([rawJson]).size;
+        if(!localStorage.getItem(backupKeyV1(uid)) && (d.records||[]).length){
+          localStorage.setItem(backupKeyV1(uid), JSON.stringify({
+            savedAt: new Date().toISOString(),
+            recordCount: (d.records||[]).length,
+            data: d
+          }));
+        }
+        localStorage.setItem(backupKeyLatest(uid), JSON.stringify({
+          savedAt: new Date().toISOString(),
+          recordCount: (d.records||[]).length,
+          data: d
+        }));
+        const v1 = localStorage.getItem(backupKeyV1(uid));
+        state.backupInfo = v1 ? JSON.parse(v1) : null;
+      }catch(e){ console.warn("本機備份略過:", e); }
+
+      state.records = d.records || [];
+      state.categories = (d.categories && d.categories.length) ? d.categories : DEFAULT_CATEGORIES;
+      state.assets = d.assets || [];
+      state.settings = {
+        ...DEFAULT_SETTINGS,
+        ...(d.settings || {}),
+        voluntaryPension: { ...(d.settings?.voluntaryPension || {}) }
+      };
+      state.lastUpdatedAt = d.updatedAt || 0;
     } else {
-      state.records=[]; state.categories=DEFAULT_CATEGORIES;
+      state.records=[]; state.categories=DEFAULT_CATEGORIES; state.assets=[];
+      state.settings={...DEFAULT_SETTINGS, voluntaryPension:{}};
+      state.rawDocBytes=0;
     }
+    // 若尚未選擇篩選年度且有資料，彙總頁可讓使用者快速切換
     render();
-  }, err=>{ console.error(err); render(); });
+  }, err=>{ console.error(err); alert("讀取雲端資料失敗：" + err.message); render(); });
 }
 
 async function save(){
   if(!state.user) return;
   saving=true;
+  renderSyncBadge();
   try{
-    await setDoc(doc(db,"ledgers",state.user.uid),
-      {records:state.records, categories:state.categories, updatedAt:Date.now()},
-      {merge:true});
-  }catch(e){ alert("儲存失敗:"+e.message); }
+    const payload = {
+      records: state.records,
+      categories: state.categories,
+      assets: state.assets,
+      settings: state.settings,
+      updatedAt: Date.now()
+    };
+    const bytes = new Blob([JSON.stringify(payload)]).size;
+    if(bytes > 950000){
+      alert("⚠️ 警告：雲端資料已接近 Firestore 單檔 1MB 上限（目前 " + (bytes/1024).toFixed(0) + " KB），請立即到「設定/備份」下載 JSON 備份！");
+    }
+    await setDoc(doc(db,"ledgers",state.user.uid), payload, {merge:true});
+    state.rawDocBytes = bytes;
+  }catch(e){ alert("儲存失敗："+e.message); }
   saving=false;
+  renderSyncBadge();
+}
+
+function renderSyncBadge(){
+  const b = document.getElementById("syncBadge");
+  if(!b) return;
+  if(saving){ b.className="sync saving"; b.textContent="☁ 同步儲存中…"; }
+  else { b.className="sync"; b.textContent="☁ 已同步 (手機/電腦共用)"; }
 }
 
 // ===== 登入/登出 =====
 async function login(){
   try{ await signInWithPopup(auth,new GoogleAuthProvider()); }
-  catch(e){ alert("登入失敗:"+e.message); }
+  catch(e){ alert("登入失敗："+e.message); }
 }
 async function logout(){ await signOut(auth); }
 
-// ===== 計算 =====
-function catName(id){ const c=state.categories.find(x=>x.id===id); return c?c.name:"(已刪除)"; }
-function filtered(){
+// ===== 基礎計算 =====
+function catObj(id){ return state.categories.find(x=>x.id===id); }
+function catName(id){ const c=catObj(id); return c?c.name:"(已刪除)"; }
+function recRatio(r){ return (r.ratio===undefined||r.ratio===null||r.ratio==="") ? 100 : Number(r.ratio); }
+function recWithholding(r){ return r.type==="income" ? (Number(r.withholding)||0) : 0; }
+function recAdjAmount(r){
+  if(r.passThrough) return 0;
+  if(r.type==="income") return r.amount;
+  return Math.round(r.amount * recRatio(r) / 100);
+}
+
+function years(){
+  const ys = new Set(state.records.map(r=>minguoYear(r.date)));
+  for(const a of state.assets){ if(a.date) ys.add(minguoYear(a.date)); }
+  return [...ys].sort((a,b)=>b-a);
+}
+
+function filtered(yearOverride, monthOverride){
+  const fy = yearOverride !== undefined ? yearOverride : state.filterYear;
+  const fm = monthOverride !== undefined ? monthOverride : state.filterMonth;
   return state.records.filter(r=>{
-    if(state.filterYear!=="all" && minguoYear(r.date)!==+state.filterYear) return false;
-    if(state.filterMonth!=="all" && monthKey(r.date).slice(5)!==state.filterMonth) return false;
+    if(fy!=="all" && minguoYear(r.date)!==+fy) return false;
+    if(fm!=="all" && monthKey(r.date).slice(5)!==fm) return false;
     return true;
   });
 }
-function totals(){
-  let inc=0,exp=0; for(const r of filtered()){ r.type==="income"?inc+=r.amount:exp+=r.amount; }
-  return {inc,exp,net:inc-exp};
-}
-function years(){ return [...new Set(state.records.map(r=>minguoYear(r.date)))].sort((a,b)=>b-a); }
-function catSummary(){
-  const m={}; for(const r of filtered()){ m[r.catId]=(m[r.catId]||0)+(r.type==="income"?r.amount:-r.amount); }
-  return state.categories.filter(c=>m[c.id]!==undefined).map(c=>({name:c.name,type:c.type,total:m[c.id]}));
+
+function totals(list){
+  const arr = list || filtered();
+  let inc=0, exp=0, expAdj=0, withholding=0, passInc=0, passExp=0;
+  for(const r of arr){
+    if(r.passThrough){
+      if(r.type==="income") passInc += r.amount; else passExp += r.amount;
+      continue;
+    }
+    if(r.type==="income"){
+      inc += r.amount;
+      withholding += recWithholding(r);
+    } else {
+      exp += r.amount;
+      expAdj += recAdjAmount(r);
+    }
+  }
+  return {inc, exp, expAdj, net:inc-exp, netAdj:inc-expAdj, withholding, passInc, passExp};
 }
 
-// ===== 動作 =====
+function catSummary(list){
+  const arr = list || filtered();
+  const m={};
+  for(const r of arr){
+    if(r.passThrough) continue;
+    if(!m[r.catId]) m[r.catId] = {book:0, adj:0};
+    if(r.type==="income"){ m[r.catId].book += r.amount; m[r.catId].adj += r.amount; }
+    else { m[r.catId].book += r.amount; m[r.catId].adj += recAdjAmount(r); }
+  }
+  return state.categories
+    .filter(c=>m[c.id]!==undefined)
+    .map(c=>({id:c.id, name:c.name, type:c.type, taxCode:inferTaxCode(c), book:m[c.id].book, adj:m[c.id].adj}));
+}
+
+// ===== 財產目錄年度折舊計算 (查核辦法 §30 平均法) =====
+function calcAssetDepForYear(asset, targetMinguoYear){
+  if(!asset.date || !asset.years || asset.years<=0) return {book:0, adj:0, months:0};
+  const acqY = minguoYear(asset.date);
+  const acqM = parseInt(asset.date.slice(5,7), 10) || 1;
+  const startIdx = acqY * 12 + (acqM - 1);
+  const endIdx = startIdx + Math.round(asset.years * 12);
+  const yStart = targetMinguoYear * 12;
+  const yEnd = (targetMinguoYear + 1) * 12;
+  const overlap = Math.max(0, Math.min(endIdx, yEnd) - Math.max(startIdx, yStart));
+  if(overlap <= 0) return {book:0, adj:0, months:0};
+
+  const cost = Number(asset.cost)||0;
+  const salvage = Number(asset.salvage)||0;
+  const effCost = asset.isCar ? Math.min(cost, 2500000) : cost;
+  const ratio = (asset.ratio===undefined||asset.ratio==="") ? 100 : Number(asset.ratio);
+
+  const book = Math.round(Math.max(0, cost - salvage) / asset.years * (overlap / 12));
+  const adj = Math.round(Math.max(0, effCost - salvage) / asset.years * (overlap / 12) * (ratio / 100));
+  return {book, adj, months:overlap};
+}
+
+function totalDepreciationForYear(targetMinguoYear){
+  let book=0, adj=0;
+  for(const a of state.assets){
+    const d = calcAssetDepForYear(a, targetMinguoYear);
+    book += d.book; adj += d.adj;
+  }
+  return {book, adj};
+}
+
+// ===== 完整單年度國稅局「損益計算表」與限額試算 =====
+function computeAnnualTaxReport(targetYear){
+  const list = filtered(String(targetYear), "all");
+  const t = totals(list);
+  const s = state.settings;
+  const activeMonths = Math.max(1, new Set(list.filter(r=>!r.passThrough).map(r=>monthKey(r.date))).size);
+
+  // 依損益表代碼彙總
+  const pnl = {};
+  for(const p of PNL_CODES) pnl[p.code] = {code:p.code, name:p.name, book:0, afterRatio:0, adj:0, over:0, cap:null, capLabel:""};
+
+  // 旅費膳雜費追蹤
+  let travelMealSelfBook=0, travelMealSelfDays=0;
+  let travelMealStaffBook=0, travelMealStaffDays=0;
+  let travelTransportBook=0;
+  let charityDonationBook=0, govDonationBook=0;
+
+  for(const r of list){
+    if(r.passThrough || r.type!=="expense") continue;
+    const c = catObj(r.catId);
+    const code = inferTaxCode(c);
+    const ratioAmt = recAdjAmount(r);
+    if(!pnl[code]) pnl[code] = {code, name:`(${code}) 其他`, book:0, afterRatio:0, adj:0, over:0, cap:null, capLabel:""};
+    pnl[code].book += r.amount;
+    pnl[code].afterRatio += ratioAmt;
+
+    if(code==="04"){
+      const sub = r.travelSub || "transport_lodging";
+      const days = Math.max(1, Number(r.travelDays)||1);
+      if(sub==="meal_self"){ travelMealSelfBook += ratioAmt; travelMealSelfDays += days; }
+      else if(sub==="meal_staff"){ travelMealStaffBook += ratioAmt; travelMealStaffDays += days; }
+      else { travelTransportBook += ratioAmt; }
+    }
+    if(code==="20"){
+      const cname = c ? c.name : "";
+      if(cname.includes("國防")||cname.includes("勞軍")||cname.includes("政府")) govDonationBook += ratioAmt;
+      else charityDonationBook += ratioAmt;
+    }
+  }
+
+  // 加入財產目錄折舊至 (17)
+  const dep = totalDepreciationForYear(targetYear);
+  pnl["17"].book += dep.book;
+  pnl["17"].afterRatio += dep.adj;
+
+  // 先令 adj = afterRatio
+  for(const k of Object.keys(pnl)) pnl[k].adj = pnl[k].afterRatio;
+
+  // 1) 伙食費 (05) 上限：獨資無員工為 0；否則 3000 * 人數 * 月數
+  const staff = Math.max(0, Number(s.staffCount)||0);
+  const mealEligiblePeople = (s.orgType==="sole") ? staff : Math.max(staff, 1);
+  const mealCap = mealEligiblePeople * 3000 * activeMonths;
+  pnl["05"].cap = mealCap;
+  pnl["05"].capLabel = mealEligiblePeople===0
+    ? "獨資無員工：0 元 (本人不得列報)"
+    : `3,000 × ${mealEligiblePeople} 人 × ${activeMonths} 月`;
+  if(pnl["05"].afterRatio > mealCap){
+    pnl["05"].adj = mealCap;
+    pnl["05"].over = pnl["05"].afterRatio - mealCap;
+  }
+
+  // 2) 旅費 (04) 膳雜費上限 (交通/住宿實支實付不設限)
+  const selfMealCap = travelMealSelfDays * 700;
+  const staffMealCap = travelMealStaffDays * 600;
+  const selfOver = Math.max(0, travelMealSelfBook - selfMealCap);
+  const staffOver = Math.max(0, travelMealStaffBook - staffMealCap);
+  const travelOver = selfOver + staffOver;
+  if(travelMealSelfDays>0 || travelMealStaffDays>0){
+    pnl["04"].cap = travelTransportBook + selfMealCap + staffMealCap;
+    pnl["04"].capLabel = `交通住宿實支 ${fmt(travelTransportBook)} + 膳雜上限 ${fmt(selfMealCap+staffMealCap)}`;
+    pnl["04"].adj = pnl["04"].afterRatio - travelOver;
+    pnl["04"].over = travelOver;
+  }
+
+  // 3) 交際費 (11) 上限：收入 × 7%
+  const entCap = Math.round(t.inc * 0.07);
+  pnl["11"].cap = entCap;
+  pnl["11"].capLabel = "業務收入 × 7% (建築師)";
+  if(pnl["11"].afterRatio > entCap){
+    pnl["11"].adj = entCap;
+    pnl["11"].over = pnl["11"].afterRatio - entCap;
+  }
+
+  // 4) 職工福利費 (12) 上限：收入 × 2%
+  const welCap = Math.round(t.inc * 0.02);
+  pnl["12"].cap = welCap;
+  pnl["12"].capLabel = "業務收入 × 2%";
+  if(pnl["12"].afterRatio > welCap){
+    pnl["12"].adj = welCap;
+    pnl["12"].over = pnl["12"].afterRatio - welCap;
+  }
+
+  // 5) 公益慈善捐贈 (20) 上限：[收入 - 不含公益捐贈之各項核定損費] ÷ 1.1 × 10%
+  let expExcludingCharity = 0;
+  for(const k of Object.keys(pnl)){
+    if(k==="20") expExcludingCharity += govDonationBook;
+    else expExcludingCharity += pnl[k].adj;
+  }
+  const charityCap = Math.round(Math.max(0, t.inc - expExcludingCharity) / 1.1 * 0.1);
+  pnl["20"].cap = charityCap + govDonationBook;
+  pnl["20"].capLabel = "公益限額 (收入-損費)÷1.1×10% (國防政府無上限)";
+  if(charityDonationBook > charityCap){
+    const donOver = charityDonationBook - charityCap;
+    pnl["20"].adj = pnl["20"].afterRatio - donOver;
+    pnl["20"].over = donOver;
+  }
+
+  // 總計
+  let totalBookExp = 0, totalAdjExp = 0, totalOver = 0;
+  for(const k of Object.keys(pnl)){
+    totalBookExp += pnl[k].book;
+    totalAdjExp += pnl[k].adj;
+    totalOver += pnl[k].over;
+  }
+
+  const bookNet = t.inc - totalBookExp;
+  const adjNet = t.inc - totalAdjExp;
+  const bookMargin = t.inc > 0 ? (bookNet / t.inc * 100) : null;
+  const adjMargin = t.inc > 0 ? (adjNet / t.inc * 100) : null;
+
+  // 書審純益率比較 (不可由高調低，只能由低調高)
+  const rate = Number(s.bookReviewRate) || 20;
+  const bookReviewIncome = Math.round(t.inc * rate / 100);
+  const needReduceExpForBookReview = Math.max(0, bookReviewIncome - adjNet);
+
+  // 獨資 6% 自願提繳退休金 (業務收入減項)
+  const pensionInput = Number((s.voluntaryPension || {})[String(targetYear)]) || 0;
+  const baseForPension = Math.max(0, adjNet);
+  const pensionCap = Math.round(baseForPension * 0.06);
+  const pensionAllowed = (s.orgType==="sole") ? Math.min(pensionInput, pensionCap) : 0;
+
+  // 風險檢核項目
+  const warnings = [];
+  const over80k = list.filter(r=>r.type==="expense" && !r.passThrough && r.amount>80000 && ["08","99"].includes(inferTaxCode(catObj(r.catId))));
+  if(over80k.length) warnings.push(`有 ${over80k.length} 筆修繕/雜項支出超過 80,000 元，若耐用年限 ≥ 2 年須改列「財產目錄」提列折舊，不得直接列當年費用（查核辦法§23）。`);
+
+  const subOver100k = list.filter(r=>r.type==="expense" && !r.passThrough && inferTaxCode(catObj(r.catId))==="19" && r.amount>=100000);
+  if(subOver100k.length) warnings.push(`有 ${subOver100k.length} 筆「複委託費」達 10 萬元以上，依法應檢附合約書及資金流程佐證，且不得超過原取得報酬（查核辦法§32）。`);
+
+  if(s.orgType==="sole" && pnl["05"].book > 0 && staff === 0){
+    warnings.push(`目前設定為「獨資且無員工」，但帳上列有伙食費 ${fmt(pnl["05"].book)} 元；獨資負責人本人不得列報伙食費，系統已在「自行調整後金額」自動剔除。`);
+  }
+  if(s.orgType==="sole" && pnl["01"].book > 0 && staff === 0){
+    warnings.push(`目前設定為「獨資且無員工」，但帳上列有薪資支出 ${fmt(pnl["01"].book)} 元；請確認非負責人本人薪資（獨資負責人不得列報薪資），若有聘僱人員請至「設定」更新員工人數。`);
+  }
+  if(t.withholding > 0){
+    warnings.push(`本年度已累計「扣繳稅額」${fmt(t.withholding)} 元，申報個人綜合所得稅時請務必填入抵扣稅額。`);
+  }
+
+  return {
+    year: targetYear, list, t, pnl, activeMonths, dep,
+    totalBookExp, totalAdjExp, totalOver,
+    bookNet, adjNet, bookMargin, adjMargin,
+    rate, bookReviewIncome, needReduceExpForBookReview,
+    pensionInput, pensionCap, pensionAllowed,
+    travelMealSelfBook, travelMealSelfDays, travelMealStaffBook, travelMealStaffDays, travelTransportBook,
+    charityDonationBook, govDonationBook, charityCap,
+    mealCap, entCap, welCap, warnings
+  };
+}
+
+// ===== 記錄操作 =====
 function submitRecord(){
   const f=state.f, amt=parseFloat(f.amount);
   if(!f.date||!f.cat||isNaN(amt)||amt<=0){ alert("請填寫日期、科目與正確金額"); return; }
-  const rec={id:state.editingId||"r"+Date.now()+Math.random().toString(36).slice(2,6),
-    date:f.date,type:f.type,catId:f.cat,amount:amt,note:(f.note||"").trim()};
-  if(state.editingId) state.records=state.records.map(r=>r.id===state.editingId?rec:r);
-  else state.records=[...state.records,rec];
+  const ratio = f.type==="expense" ? Math.min(100, Math.max(0, parseFloat(f.ratio)||0)) : 100;
+  const withholding = f.type==="income" ? Math.max(0, parseFloat(f.withholding)||0) : 0;
+  const c = catObj(f.cat);
+  const code = inferTaxCode(c);
+
+  const rec = {
+    id: state.editingId || "r"+Date.now()+Math.random().toString(36).slice(2,6),
+    date: f.date,
+    type: f.type,
+    catId: f.cat,
+    amount: amt,
+    note: (f.note||"").trim(),
+    ratio,
+    withholding,
+    passThrough: !!f.passThrough,
+    voucherNo: (f.voucherNo||"").trim(),
+    counterparty: (f.counterparty||"").trim(),
+    payMethod: f.payMethod || "",
+    project: (f.project||"").trim(),
+  };
+  if(f.type==="expense" && code==="04"){
+    rec.travelSub = f.travelSub || "transport_lodging";
+    rec.travelDays = Math.max(1, parseInt(f.travelDays,10)||1);
+  }
+  if(state.editingId) state.records = state.records.map(r=>r.id===state.editingId?rec:r);
+  else state.records = [...state.records, rec];
   state.records.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
   resetForm(); state.tab="list"; save(); render();
 }
-function resetForm(){ state.editingId=null; state.f={date:todayISO(),type:"expense",cat:"",amount:"",note:""}; }
-function startEdit(id){ const r=state.records.find(x=>x.id===id); if(!r)return;
-  state.editingId=id; state.f={date:r.date,type:r.type,cat:r.catId,amount:String(r.amount),note:r.note};
-  state.tab="entry"; render(); }
-function delRecord(id){ if(!confirm("確定刪除這筆記錄?"))return; state.records=state.records.filter(r=>r.id!==id); save(); render(); }
-function addCat(){ const n=state.newCat.name.trim(); if(!n)return;
-  if(state.categories.find(c=>c.name===n&&c.type===state.newCat.type)){alert("已有相同科目");return;}
-  state.categories=[...state.categories,{id:"c"+Date.now(),name:n,type:state.newCat.type}];
-  state.newCat.name=""; save(); render(); }
-function delCat(id){ if(state.records.find(r=>r.catId===id)){ if(!confirm("此科目已有記錄,刪除後那些記錄會顯示(已刪除),仍要刪除?"))return; }
-  state.categories=state.categories.filter(c=>c.id!==id); save(); render(); }
 
-// ===== Excel 匯出:明細 + 月小計 + 年度總計 =====
+function resetForm(){ state.editingId=null; state.f=blankForm(); state.showExtra=false; }
+
+function startEdit(id){
+  const r=state.records.find(x=>x.id===id); if(!r) return;
+  state.editingId=id;
+  state.f = {
+    date: r.date, type: r.type, cat: r.catId, amount: String(r.amount), note: r.note||"",
+    ratio: String(recRatio(r)),
+    withholding: r.withholding ? String(r.withholding) : "",
+    travelSub: r.travelSub || "transport_lodging",
+    travelDays: String(r.travelDays || 1),
+    passThrough: !!r.passThrough,
+    voucherNo: r.voucherNo || "",
+    counterparty: r.counterparty || "",
+    payMethod: r.payMethod || "",
+    project: r.project || "",
+  };
+  state.showExtra = !!(r.voucherNo || r.counterparty || r.payMethod || r.project || r.passThrough);
+  state.tab="entry"; render();
+}
+
+function delRecord(id){
+  if(!confirm("確定刪除這筆記錄？")) return;
+  state.records = state.records.filter(r=>r.id!==id);
+  save(); render();
+}
+
+// ===== 科目操作 =====
+function addCat(){
+  const n=state.newCat.name.trim(); if(!n) return;
+  if(state.categories.find(c=>c.name===n && c.type===state.newCat.type)){ alert("已有相同科目"); return; }
+  const item = {id:"c"+Date.now(), name:n, type:state.newCat.type};
+  if(item.type==="expense") item.taxCode = state.newCat.taxCode || "99";
+  state.categories = [...state.categories, item];
+  state.newCat.name=""; save(); render();
+}
+
+function addStandardArchCategories(){
+  let added = 0;
+  const next = [...state.categories];
+  for(const sc of STANDARD_ARCH_CATEGORIES){
+    if(!next.find(c=>c.name===sc.name && c.type===sc.type)){
+      next.push({id:"c"+Date.now()+"_"+added, name:sc.name, type:sc.type, ...(sc.taxCode?{taxCode:sc.taxCode}:{})});
+      added++;
+    }
+  }
+  if(!added){ alert("所有建築師標準科目都已存在！"); return; }
+  state.categories = next;
+  save(); render();
+  alert(`已安全新增 ${added} 個建築師標準報稅科目，原有科目完全保留！`);
+}
+
+function delCat(id){
+  if(state.records.find(r=>r.catId===id)){
+    if(!confirm("此科目已有記錄，刪除後那些記錄會顯示(已刪除)，仍要刪除？")) return;
+  }
+  state.categories = state.categories.filter(c=>c.id!==id);
+  save(); render();
+}
+
+// ===== 財產目錄操作 =====
+function submitAsset(){
+  const a=state.af, cost=parseFloat(a.cost), yrs=parseFloat(a.years), sal=parseFloat(a.salvage)||0;
+  if(!a.name.trim() || !a.date || isNaN(cost) || cost<=0 || isNaN(yrs) || yrs<=0){
+    alert("請填寫財產名稱、取得日期、正確原價與耐用年數"); return;
+  }
+  const item = {
+    id: state.editingAssetId || "a"+Date.now(),
+    name: a.name.trim(),
+    date: a.date,
+    cost,
+    years: yrs,
+    salvage: sal,
+    isCar: !!a.isCar,
+    ratio: Math.min(100, Math.max(0, parseFloat(a.ratio)||100)),
+    note: (a.note||"").trim()
+  };
+  if(state.editingAssetId) state.assets = state.assets.map(x=>x.id===state.editingAssetId?item:x);
+  else state.assets = [...state.assets, item];
+  state.editingAssetId = null; state.af = blankAsset();
+  save(); render();
+}
+
+function editAsset(id){
+  const a=state.assets.find(x=>x.id===id); if(!a) return;
+  state.editingAssetId = id;
+  state.af = {
+    name:a.name, date:a.date, cost:String(a.cost), years:String(a.years),
+    salvage:String(a.salvage||0), isCar:!!a.isCar, ratio:String(a.ratio??100), note:a.note||""
+  };
+  render();
+}
+
+function delAsset(id){
+  if(!confirm("確定刪除此筆財產目錄？")) return;
+  state.assets = state.assets.filter(x=>x.id!==id);
+  save(); render();
+}
+
+// ===== JSON 備份與還原 =====
+function downloadJSON(obj, filename){
+  const blob = new Blob([JSON.stringify(obj, null, 2)], {type:"application/json;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+function exportBackupJSON(){
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    version: 2,
+    records: state.records,
+    categories: state.categories,
+    assets: state.assets,
+    settings: state.settings,
+  };
+  downloadJSON(payload, `肆參記帳備份_${todayISO()}.json`);
+}
+
+function exportPreV2BackupJSON(){
+  if(!state.user) return;
+  const raw = localStorage.getItem(backupKeyV1(state.user.uid));
+  if(!raw){ alert("此瀏覽器尚無升級前快照記錄"); return; }
+  downloadJSON(JSON.parse(raw), `肆參記帳_升級前原始備份_${todayISO()}.json`);
+}
+
+function importBackupJSON(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      const parsed = JSON.parse(reader.result);
+      const src = parsed.data ? parsed.data : parsed;
+      if(!Array.isArray(src.records) || !Array.isArray(src.categories)){
+        alert("備份檔格式不正確（找不到 records 或 categories）"); return;
+      }
+      const msg = `確定還原此備份檔？\n• 收支記錄：${src.records.length} 筆\n• 科目：${src.categories.length} 個\n• 財產目錄：${(src.assets||[]).length} 筆\n\n注意：這將覆蓋目前雲端資料。`;
+      if(!confirm(msg)) return;
+      state.records = src.records;
+      state.categories = src.categories;
+      state.assets = src.assets || [];
+      if(src.settings) state.settings = {...DEFAULT_SETTINGS, ...src.settings, voluntaryPension:{...(src.settings.voluntaryPension||{})}};
+      save(); render();
+      alert("還原成功並已同步至雲端！");
+    }catch(e){ alert("解析備份檔失敗：" + e.message); }
+  };
+  reader.readAsText(file);
+}
+
+// ===== Excel 匯出 (日記帳明細 + 損益計算表對照 + 建築師收入明細 + 財產目錄) =====
 function exportExcel(){
-  const data = filtered().length?filtered():state.records;
-  if(!data.length){ alert("沒有資料可匯出"); return; }
-  const sorted=[...data].sort((a,b)=>a.date<b.date?-1:1);
-  const rows=[["日期","類型","科目","收入","支出","摘要","年度累計淨額"]];
-  let curMonth=null,mInc=0,mExp=0,running=0,curYear=null,yInc=0,yExp=0;
-  const flushMonth=()=>{ if(curMonth!==null) rows.push(["","",`▼ ${curMonth} 月小計`,mInc,mExp,`淨額 ${fmt(mInc-mExp)}`,""]); mInc=0;mExp=0; };
-  const flushYear=()=>{ if(curYear!==null){ rows.push(["","",`═ 民國 ${curYear} 年總計`,yInc,yExp,`年度淨額 ${fmt(yInc-yExp)}`,""]); rows.push([]); } yInc=0;yExp=0; };
+  const data = filtered();
+  if(!data.length){ alert("目前篩選範圍內沒有資料可匯出"); return; }
+  const sorted = [...data].sort((a,b)=>a.date<b.date?-1:1);
+  const rows = [["日期","類型","科目","損益表代碼","收入總額","扣繳稅額","支出(帳載)","業務比例%","支出(自調)","代收代付","憑證號碼","交易對象/委託人","付款方式","案號","摘要","年度累計淨額"]];
+  let curMonth=null, mInc=0, mExp=0, running=0, curYear=null, yInc=0, yExp=0;
+  const flushMonth=()=>{ if(curMonth!==null) rows.push(["","",`▼ ${curMonth} 月小計`,"",mInc,"",mExp,"","","","","","","",`淨額 ${fmt(mInc-mExp)}`,""]); mInc=0;mExp=0; };
+  const flushYear=()=>{ if(curYear!==null){ rows.push(["","",`═ 民國 ${curYear} 年總計`,"",yInc,"",yExp,"","","","","","","",`年度淨額 ${fmt(yInc-yExp)}`,""]); rows.push([]); } yInc=0;yExp=0; };
+
   for(const r of sorted){
     const y=minguoYear(r.date), mk=monthKey(r.date);
-    if(curYear!==null&&y!==curYear){ flushMonth(); flushYear(); curMonth=null; running=0; }
-    if(curMonth!==null&&mk!==curMonth){ flushMonth(); }
+    if(curYear!==null && y!==curYear){ flushMonth(); flushYear(); curMonth=null; running=0; }
+    if(curMonth!==null && mk!==curMonth){ flushMonth(); }
     curYear=y; curMonth=mk;
-    const inc=r.type==="income"?r.amount:0, exp=r.type==="expense"?r.amount:0;
-    running+=inc-exp; mInc+=inc;mExp+=exp;yInc+=inc;yExp+=exp;
-    rows.push([toMinguo(r.date), r.type==="income"?"收入":"支出", catName(r.catId), inc||"", exp||"", r.note, running]);
+    const c = catObj(r.catId);
+    const code = inferTaxCode(c);
+    const inc = (!r.passThrough && r.type==="income") ? r.amount : 0;
+    const exp = (!r.passThrough && r.type==="expense") ? r.amount : 0;
+    const expAdj = (!r.passThrough && r.type==="expense") ? recAdjAmount(r) : 0;
+    running += inc - exp; mInc += inc; mExp += exp; yInc += inc; yExp += exp;
+    rows.push([
+      toMinguo(r.date),
+      r.type==="income"?"收入":"支出",
+      catName(r.catId),
+      code ? `(${code})` : "",
+      inc || "",
+      recWithholding(r) || "",
+      exp || "",
+      r.type==="expense" ? recRatio(r) : "",
+      expAdj || "",
+      r.passThrough ? "是" : "",
+      r.voucherNo || "",
+      r.counterparty || "",
+      r.payMethod || "",
+      r.project || "",
+      r.note || "",
+      running
+    ]);
   }
   flushMonth(); flushYear();
-  const ws=XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"]=[{wch:12},{wch:8},{wch:18},{wch:12},{wch:12},{wch:24},{wch:16}];
-  const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,ws,"記帳明細");
-  const t=totals(), sum=[["科目","類型","淨額(收入-支出)"]];
-  for(const c of catSummary()) sum.push([c.name,c.type==="income"?"收入":"支出",c.total]);
-  sum.push([]); sum.push(["總收入","",t.inc]); sum.push(["總支出","",t.exp]); sum.push(["淨額","",t.net]);
-  const ws2=XLSX.utils.aoa_to_sheet(sum); ws2["!cols"]=[{wch:18},{wch:8},{wch:18}];
-  XLSX.utils.book_append_sheet(wb,ws2,"科目彙總");
-  const label=state.filterYear==="all"?"全部":`民國${state.filterYear}年`;
-  XLSX.writeFile(wb,`記帳_${label}_${todayISO()}.xlsx`);
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"]=[{wch:11},{wch:6},{wch:16},{wch:10},{wch:12},{wch:10},{wch:12},{wch:9},{wch:12},{wch:8},{wch:14},{wch:16},{wch:10},{wch:12},{wch:22},{wch:14}];
+  XLSX.utils.book_append_sheet(wb, ws, "日記帳明細");
+
+  // Sheet 2: 若選了單一年度，匯出「損益計算表(國稅局對照)」；否則匯出科目彙總
+  if(state.filterYear !== "all"){
+    const rep = computeAnnualTaxReport(+state.filterYear);
+    const pnlRows = [
+      [`民國 ${rep.year} 年度 執行業務所得損益計算表對照 (建築師業)`],
+      [],
+      ["項目","帳載金額","自行調整後金額","超限/剔除說明"],
+      ["1. 本年度收入總額", rep.t.inc, rep.t.inc, rep.t.withholding?`含扣繳稅額 ${fmt(rep.t.withholding)} 元`:""],
+      ["2. 本年度費用總額", rep.totalBookExp, rep.totalAdjExp, ""],
+    ];
+    for(const p of PNL_CODES){
+      const row = rep.pnl[p.code];
+      if(row.book>0 || row.adj>0){
+        const diff = row.book - row.adj;
+        pnlRows.push([p.name, row.book, row.adj, diff>0 ? `調整減除 ${fmt(diff)} 元 (${row.capLabel||"家庭合用/折舊上限"})` : ""]);
+      }
+    }
+    pnlRows.push([]);
+    pnlRows.push(["3. 本年度所得總額", rep.bookNet, rep.adjNet, ""]);
+    pnlRows.push(["4. 純益率", rep.bookMargin!==null?rep.bookMargin.toFixed(2)+"%":"-", rep.adjMargin!==null?rep.adjMargin.toFixed(2)+"%":"-", `書審標準 ${rep.rate}%`]);
+    if(rep.pensionAllowed > 0){
+      pnlRows.push(["5. 獨資自願提繳退休金(收入減項)", "", rep.pensionAllowed, `上限 6% = ${fmt(rep.pensionCap)}`]);
+      pnlRows.push(["6. 減除勞退後課稅所得額", "", Math.max(0, rep.adjNet - rep.pensionAllowed), ""]);
+    }
+    if(rep.needReduceExpForBookReview > 0){
+      pnlRows.push(["※ 若改採書審純益率申報", "", rep.bookReviewIncome, `須自行調減費用 ${fmt(rep.needReduceExpForBookReview)} 元`]);
+    }
+    const ws2 = XLSX.utils.aoa_to_sheet(pnlRows);
+    ws2["!cols"]=[{wch:28},{wch:14},{wch:16},{wch:36}];
+    XLSX.utils.book_append_sheet(wb, ws2, "損益計算表對照");
+  } else {
+    const t=totals(data), sum=[["科目","類型","帳載金額","自調後金額"]];
+    for(const c of catSummary(data)) sum.push([c.name,c.type==="income"?"收入":"支出",c.book,c.adj]);
+    sum.push([]); sum.push(["總收入","",t.inc,t.inc]); sum.push(["總支出","",t.exp,t.expAdj]); sum.push(["淨額","",t.net,t.netAdj]);
+    const ws2=XLSX.utils.aoa_to_sheet(sum); ws2["!cols"]=[{wch:18},{wch:8},{wch:14},{wch:14}];
+    XLSX.utils.book_append_sheet(wb, ws2, "科目彙總");
+  }
+
+  // Sheet 3: 建築師收入明細
+  const incRows = [["日期","收入來源/委託人","科目","收入金額(總額)","扣繳稅額","實收金額","案號/建照文號","備註"]];
+  for(const r of sorted){
+    if(r.type==="income" && !r.passThrough){
+      const wh = recWithholding(r);
+      incRows.push([toMinguo(r.date), r.counterparty||"", catName(r.catId), r.amount, wh, r.amount-wh, r.project||"", r.note||""]);
+    }
+  }
+  const ws3 = XLSX.utils.aoa_to_sheet(incRows);
+  ws3["!cols"]=[{wch:11},{wch:18},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14},{wch:22}];
+  XLSX.utils.book_append_sheet(wb, ws3, "建築師收入明細");
+
+  // Sheet 4: 財產目錄
+  if(state.assets.length){
+    const targetY = state.filterYear!=="all" ? +state.filterYear : (new Date().getFullYear()-1911);
+    const aRows = [["設備或生財器具","取得日期","原價","預留殘值","耐用年數","乘人小客車(限250萬)","業務比例%",`民國${targetY}年折舊(帳載)`,`民國${targetY}年折舊(自調)`,"備註"]];
+    for(const a of state.assets){
+      const d = calcAssetDepForYear(a, targetY);
+      aRows.push([a.name, toMinguo(a.date), a.cost, a.salvage||0, a.years, a.isCar?"是":"否", a.ratio??100, d.book, d.adj, a.note||""]);
+    }
+    const ws4 = XLSX.utils.aoa_to_sheet(aRows);
+    ws4["!cols"]=[{wch:18},{wch:11},{wch:12},{wch:10},{wch:9},{wch:16},{wch:9},{wch:16},{wch:16},{wch:18}];
+    XLSX.utils.book_append_sheet(wb, ws4, "財產目錄與折舊");
+  }
+
+  const label = state.filterYear==="all" ? "全部" : `民國${state.filterYear}年`;
+  XLSX.writeFile(wb, `肆參設帳_${label}_${todayISO()}.xlsx`);
+}
+
+function exportIncomeCSV(){
+  const data = filtered().filter(r=>r.type==="income" && !r.passThrough).sort((a,b)=>a.date<b.date?-1:1);
+  if(!data.length){ alert("目前篩選範圍內沒有收入記錄"); return; }
+  const csvEsc = v => `"${String(v??"").replace(/"/g,'""')}"`;
+  const lines = [["收入來源/委託人","收入金額","扣繳稅額","備註(日期/案號/摘要)"].map(csvEsc).join(",")];
+  for(const r of data){
+    const note = [toMinguo(r.date), r.project, r.note].filter(Boolean).join(" ");
+    lines.push([r.counterparty||catName(r.catId), r.amount, recWithholding(r), note].map(csvEsc).join(","));
+  }
+  const blob = new Blob(["\uFEFF"+lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const label = state.filterYear==="all" ? "全部" : `民國${state.filterYear}年`;
+  a.href = url; a.download = `收入明細_${label}.csv`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
 }
 
 // ===== 事件代理 =====
 el.addEventListener("click", e=>{
-  const t=e.target.closest("[data-act]"); if(!t)return;
+  const t=e.target.closest("[data-act]"); if(!t) return;
   const a=t.dataset.act, v=t.dataset.val;
   if(a==="login") login();
   else if(a==="logout") logout();
   else if(a==="tab"){ state.tab=v; render(); }
-  else if(a==="ftype"){ state.f.type=v; const cs=state.categories.filter(c=>c.type===v); if(!cs.find(c=>c.id===state.f.cat)) state.f.cat=cs[0]?.id||""; render(); }
+  else if(a==="ftype"){
+    state.f.type=v;
+    const cs=state.categories.filter(c=>c.type===v);
+    if(!cs.find(c=>c.id===state.f.cat)) state.f.cat=cs[0]?.id||"";
+    render();
+  }
+  else if(a==="setratio"){ state.f.ratio=v; render(); }
+  else if(a==="gross10"){
+    const net = parseFloat(state.f.amount);
+    if(isNaN(net)||net<=0){ alert("請先在金額欄輸入銀行實收金額（已扣 10% 後）"); return; }
+    const gross = Math.round(net / 0.9);
+    state.f.amount = String(gross);
+    state.f.withholding = String(gross - net);
+    render();
+  }
+  else if(a==="toggleextra"){ state.showExtra=!state.showExtra; render(); }
   else if(a==="submit") submitRecord();
   else if(a==="cancel"){ resetForm(); render(); }
   else if(a==="edit") startEdit(v);
   else if(a==="del") delRecord(v);
   else if(a==="export") exportExcel();
+  else if(a==="exportcsv") exportIncomeCSV();
+  else if(a==="pickyear"){ state.filterYear=v; state.filterMonth="all"; render(); }
   else if(a==="newcattype"){ state.newCat.type=v; render(); }
   else if(a==="addcat") addCat();
+  else if(a==="addstdcats") addStandardArchCategories();
   else if(a==="delcat") delCat(v);
-});
-el.addEventListener("input", e=>{
-  const t=e.target.closest("[data-model]"); if(!t)return;
-  const path=t.dataset.model, val=t.value;
-  if(path==="f.date")state.f.date=val;
-  else if(path==="f.cat")state.f.cat=val;
-  else if(path==="f.amount")state.f.amount=val;
-  else if(path==="f.note")state.f.note=val;
-  else if(path==="filterYear"){state.filterYear=val;render();}
-  else if(path==="filterMonth"){state.filterMonth=val;render();}
-  else if(path==="newCat.name")state.newCat.name=val;
+  else if(a==="submitasset") submitAsset();
+  else if(a==="cancelasset"){ state.editingAssetId=null; state.af=blankAsset(); render(); }
+  else if(a==="editasset") editAsset(v);
+  else if(a==="delasset") delAsset(v);
+  else if(a==="savesettings"){ save(); alert("稅務設定已儲存並同步！"); render(); }
+  else if(a==="backupjson") exportBackupJSON();
+  else if(a==="backupv1json") exportPreV2BackupJSON();
+  else if(a==="triggerimport"){ document.getElementById("importJsonInput")?.click(); }
 });
 
-// ===== 畫面 =====
-function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+el.addEventListener("change", e=>{
+  if(e.target.id==="importJsonInput" && e.target.files?.[0]){
+    importBackupJSON(e.target.files[0]);
+    e.target.value="";
+    return;
+  }
+  const t=e.target.closest("[data-model]"); if(!t) return;
+  const path=t.dataset.model;
+  if(t.type==="checkbox"){
+    if(path==="f.passThrough"){ state.f.passThrough=t.checked; render(); }
+    else if(path==="af.isCar"){ state.af.isCar=t.checked; render(); }
+    return;
+  }
+  const val=t.value;
+  if(path==="f.cat"){ state.f.cat=val; render(); }
+  else if(path==="f.travelSub"){ state.f.travelSub=val; render(); }
+  else if(path==="f.payMethod"){ state.f.payMethod=val; }
+  else if(path==="filterYear"){ state.filterYear=val; render(); }
+  else if(path==="filterMonth"){ state.filterMonth=val; render(); }
+  else if(path==="newCat.taxCode"){ state.newCat.taxCode=val; }
+  else if(path==="s.orgType"){ state.settings.orgType=val; render(); }
+});
+
+el.addEventListener("input", e=>{
+  const t=e.target.closest("[data-model]"); if(!t) return;
+  const path=t.dataset.model, val=t.value;
+  if(path==="f.date") state.f.date=val;
+  else if(path==="f.amount"){
+    state.f.amount=val;
+    // 若跨過 80,000 門檻，動態更新警示區不重繪整個表單
+    const warnEl = document.getElementById("capexWarn");
+    if(warnEl){
+      const amt=parseFloat(val)||0;
+      const code=inferTaxCode(catObj(state.f.cat));
+      warnEl.style.display = (state.f.type==="expense" && amt>80000 && ["08","99"].includes(code)) ? "block" : "none";
+    }
+    const subEl = document.getElementById("sub100kWarn");
+    if(subEl){
+      const amt=parseFloat(val)||0;
+      const code=inferTaxCode(catObj(state.f.cat));
+      subEl.style.display = (state.f.type==="expense" && amt>=100000 && code==="19") ? "block" : "none";
+    }
+  }
+  else if(path==="f.note") state.f.note=val;
+  else if(path==="f.ratio") state.f.ratio=val;
+  else if(path==="f.withholding") state.f.withholding=val;
+  else if(path==="f.travelDays") state.f.travelDays=val;
+  else if(path==="f.voucherNo") state.f.voucherNo=val;
+  else if(path==="f.counterparty") state.f.counterparty=val;
+  else if(path==="f.project") state.f.project=val;
+  else if(path==="newCat.name") state.newCat.name=val;
+  else if(path==="af.name") state.af.name=val;
+  else if(path==="af.date") state.af.date=val;
+  else if(path==="af.cost") state.af.cost=val;
+  else if(path==="af.years") state.af.years=val;
+  else if(path==="af.salvage") state.af.salvage=val;
+  else if(path==="af.ratio") state.af.ratio=val;
+  else if(path==="af.note") state.af.note=val;
+  else if(path==="s.bookReviewRate") state.settings.bookReviewRate = parseFloat(val)||20;
+  else if(path==="s.staffCount") state.settings.staffCount = Math.max(0, parseInt(val,10)||0);
+  else if(path.startsWith("s.pension.")){
+    const yr = path.split(".")[2];
+    if(!state.settings.voluntaryPension) state.settings.voluntaryPension={};
+    state.settings.voluntaryPension[yr] = Math.max(0, parseFloat(val)||0);
+  }
+});
+
+// ===== 畫面渲染 =====
 function render(){
   if(!CONFIG_OK) return;
   if(!state.user){
     el.innerHTML = `<div class="login">
       <h1>肆參建築師事務所 · 記帳</h1>
-      <p>書審報稅記帳系統<br>用 Google 帳號登入,手機與電腦同步同一份資料</p>
+      <p>建築師設帳書審報稅系統<br>使用 Google 帳號登入，手機與電腦自動同步</p>
       <button class="gbtn" data-act="login">
         <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt=""> 使用 Google 登入
       </button>
     </div>`;
     return;
   }
-  const t=totals();
+
+  const t = totals();
+  const yrList = years();
   const filterBar = `<div class="filters">
     <select data-model="filterYear">
       <option value="all"${state.filterYear==="all"?" selected":""}>全部年度</option>
-      ${years().map(y=>`<option value="${y}"${+state.filterYear===y?" selected":""}>民國 ${y} 年</option>`).join("")}
+      ${yrList.map(y=>`<option value="${y}"${+state.filterYear===y?" selected":""}>民國 ${y} 年</option>`).join("")}
     </select>
     <select data-model="filterMonth">
       <option value="all"${state.filterMonth==="all"?" selected":""}>全部月份</option>
@@ -335,136 +1101,421 @@ function render(){
     <div class="stat"><div class="l">${b.l}</div><div class="v" style="color:${b.c}">${fmt(b.v)}</div></div>
     <div class="stat"><div class="l">${c.l}</div><div class="v" style="color:${c.c}">${fmt(c.v)}</div></div></div>`;
 
-  let body="";
+  let body = "";
+
+  // ===== 頁籤 1: 記一筆 =====
   if(state.tab==="entry"){
-    const cs=state.categories.filter(c=>c.type===state.f.type);
-    if(cs.length&&!cs.find(c=>c.id===state.f.cat)) state.f.cat=cs[0].id;
-    body=`<div class="card">
-      <div class="field"><label class="lbl">日期</label><input type="date" value="${state.f.date}" data-model="f.date"></div>
+    const cs = state.categories.filter(c=>c.type===state.f.type);
+    if(cs.length && !cs.find(c=>c.id===state.f.cat)) state.f.cat = cs[0].id;
+    const curCat = catObj(state.f.cat);
+    const curCode = inferTaxCode(curCat);
+    const amtNum = parseFloat(state.f.amount)||0;
+    const showHomeShare = state.f.type==="expense" && isHomeShareCandidate(curCat?.name);
+
+    body = `<div class="card">
+      <div class="field"><label class="lbl">日期（收付實現日／公會轉付日）</label><input type="date" value="${state.f.date}" data-model="f.date"></div>
       <div class="field"><label class="lbl">類型</label><div class="seg">
         <button class="segbtn ${state.f.type==="expense"?"exp":""}" data-act="ftype" data-val="expense">支出</button>
         <button class="segbtn ${state.f.type==="income"?"inc":""}" data-act="ftype" data-val="income">收入</button>
       </div></div>
-      <div class="field"><label class="lbl">科目</label><select data-model="f.cat">
+      <div class="field"><label class="lbl">科目${curCode?` <span class="tag">損益表(${curCode})</span>`:""}</label><select data-model="f.cat">
         ${cs.map(c=>`<option value="${c.id}"${state.f.cat===c.id?" selected":""}>${esc(c.name)}</option>`).join("")}
       </select></div>
-      <div class="field"><label class="lbl">金額</label><input type="number" inputmode="decimal" value="${state.f.amount}" placeholder="0" data-model="f.amount"></div>
-      <div class="field"><label class="lbl">摘要</label><input type="text" value="${esc(state.f.note)}" placeholder="例:GPT、GOOGLE雲端、板橋-台中" data-model="f.note"></div>
+
+      <div class="field">
+        <label class="lbl">${state.f.type==="income"?"收入總額（含扣繳稅額）":"支出金額（憑證總額）"}</label>
+        <input type="number" inputmode="decimal" value="${state.f.amount}" placeholder="0" data-model="f.amount">
+      </div>
+
+      ${state.f.type==="income" ? `
+      <div class="subpanel">
+        <div class="row2">
+          <div class="field" style="margin-bottom:0">
+            <label class="lbl">扣繳稅額（10%，選填）</label>
+            <input type="number" inputmode="decimal" value="${state.f.withholding}" placeholder="0" data-model="f.withholding">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label class="lbl">快速換算</label>
+            <button class="ghost" style="width:100%;padding:10px 6px;font-size:13px" data-act="gross10">以實收反推 10% 總額</button>
+          </div>
+        </div>
+        <div class="taxnote" style="margin-top:6px">公會或業主已扣繳 10% 時，申報收入須填「總額（實收＋扣繳稅額）」，扣繳稅額另累計供綜所稅抵稅。</div>
+      </div>` : ""}
+
+      ${state.f.type==="expense" && curCode==="04" ? `
+      <div class="subpanel">
+        <div class="row2">
+          <div class="field" style="margin-bottom:0">
+            <label class="lbl">旅費性質（查核辦法§20）</label>
+            <select data-model="f.travelSub">
+              <option value="transport_lodging"${state.f.travelSub==="transport_lodging"?" selected":""}>交通／住宿費（實支實付）</option>
+              <option value="meal_self"${state.f.travelSub==="meal_self"?" selected":""}>國內膳雜費－本人（700/日）</option>
+              <option value="meal_staff"${state.f.travelSub==="meal_staff"?" selected":""}>國內膳雜費－職員（600/日）</option>
+              <option value="abroad"${state.f.travelSub==="abroad"?" selected":""}>國外出差膳宿雜費</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label class="lbl">出差天數</label>
+            <input type="number" inputmode="numeric" value="${state.f.travelDays}" min="1" data-model="f.travelDays">
+          </div>
+        </div>
+      </div>` : ""}
+
+      ${state.f.type==="expense" ? `
+      <div class="field">
+        <label class="lbl">業務認列比例 % ${showHomeShare?`<span class="tag warn">家庭合用建議選 50%</span>`:""}</label>
+        <div class="row">
+          <input type="number" inputmode="decimal" value="${state.f.ratio}" min="0" max="100" data-model="f.ratio" style="flex:1">
+          <button class="mini ${state.f.ratio==="100"?"hi":""}" data-act="setratio" data-val="100">100%</button>
+          <button class="mini ${state.f.ratio==="50"?"hi":""}" data-act="setratio" data-val="50">50% 家庭合用</button>
+        </div>
+      </div>` : ""}
+
+      <div id="capexWarn" class="banner warn" style="display:${(state.f.type==="expense" && amtNum>80000 && ["08","99"].includes(curCode))?"block":"none"}">
+        <b>⚠️ 超過 80,000 元提醒（查核辦法§23）</b><br>
+        耐用年限達 2 年以上且金額超過 8 萬元之修繕或設備購置，<b>不得列為當年費用</b>，須至「財產」頁籤登記並分年提列折舊。
+      </div>
+      <div id="sub100kWarn" class="banner info" style="display:${(state.f.type==="expense" && amtNum>=100000 && curCode==="19")?"block":"none"}">
+        <b>📌 複委託費提醒（查核辦法§32）</b><br>
+        單筆達 10 萬元以上應檢附<b>合約書</b>供核，並保留轉帳資金流程佐證，且不得超過該案原取得報酬。
+      </div>
+
+      <div class="field"><label class="lbl">摘要</label><input type="text" value="${esc(state.f.note)}" placeholder="例：GPT、板橋-台中監造、XX建案設計費" data-model="f.note"></div>
+
+      <button class="toggle-link" data-act="toggleextra">${state.showExtra?"▾ 收合":"▸ 展開"} 法定日記帳憑證與案號欄位（選填）</button>
+      ${state.showExtra ? `
+      <div class="subpanel">
+        <div class="row2">
+          <div class="field"><label class="lbl">憑證號碼（發票/收據）</label><input type="text" value="${esc(state.f.voucherNo)}" placeholder="例：AB-12345678" data-model="f.voucherNo"></div>
+          <div class="field"><label class="lbl">付款／收款方式</label>
+            <select data-model="f.payMethod">
+              <option value=""${state.f.payMethod===""?" selected":""}>未指定</option>
+              <option value="銀行轉帳"${state.f.payMethod==="銀行轉帳"?" selected":""}>銀行轉帳</option>
+              <option value="公會轉付"${state.f.payMethod==="公會轉付"?" selected":""}>公會轉付</option>
+              <option value="現金"${state.f.payMethod==="現金"?" selected":""}>現金</option>
+              <option value="信用卡"${state.f.payMethod==="信用卡"?" selected":""}>信用卡</option>
+              <option value="支票"${state.f.payMethod==="支票"?" selected":""}>支票</option>
+            </select>
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field"><label class="lbl">${state.f.type==="income"?"委託人名稱／統編":"交易對象／統編"}</label><input type="text" value="${esc(state.f.counterparty)}" placeholder="報稅收入明細表用" data-model="f.counterparty"></div>
+          <div class="field"><label class="lbl">案號／建照文號</label><input type="text" value="${esc(state.f.project)}" placeholder="複委託/設計報酬對照" data-model="f.project"></div>
+        </div>
+        <label style="font-size:13px;color:var(--muted);cursor:pointer">
+          <input type="checkbox" data-model="f.passThrough"${state.f.passThrough?" checked":""}>
+          屬「代收代付款」（不計入事務所損益，查核辦法§12）
+        </label>
+      </div>` : ""}
+
       <div class="row">
         <button class="primary" data-act="submit">${state.editingId?"儲存修改":"新增記錄"}</button>
         ${state.editingId?`<button class="ghost" data-act="cancel">取消</button>`:""}
-      </div></div>`;
+      </div>
+    </div>`;
   }
+
+  // ===== 頁籤 2: 明細 =====
   else if(state.tab==="list"){
-    const list=filtered();
-    body=filterBar+
-      statRow({l:"收入",v:t.inc,c:"var(--inc)"},{l:"支出",v:t.exp,c:"var(--exp)"},{l:"淨額",v:t.net,c:t.net>=0?"var(--inc)":"var(--exp)"})+
-      `<button class="export" data-act="export">⬇ 匯出 Excel(明細+月小計+年度總計)</button>
-      <div class="list">${list.length?list.map(r=>`
-        <div class="item"><div class="main">
-          <div class="top"><span class="cat">${esc(catName(r.catId))}</span>
-          <span class="amt" style="color:${r.type==="income"?"var(--inc)":"var(--exp)"}">${r.type==="income"?"+":"−"}${fmt(r.amount)}</span></div>
-          <div class="sub">${toMinguo(r.date)}${r.note?` <span class="note">· ${esc(r.note)}</span>`:""}</div>
+    const list = filtered();
+    body = filterBar +
+      statRow(
+        {l:"收入總額",v:t.inc,c:"var(--inc)"},
+        {l:"支出(帳載)",v:t.exp,c:"var(--exp)"},
+        {l:"帳載淨額",v:t.net,c:t.net>=0?"var(--inc)":"var(--exp)"}
+      ) +
+      `<div class="row" style="margin-bottom:12px">
+        <button class="export" style="margin-bottom:0;flex:2" data-act="export">⬇ 匯出 Excel（日記帳＋損益表）</button>
+        <button class="export sec" style="margin-bottom:0;flex:1" data-act="exportcsv">收入 CSV</button>
+      </div>
+      <div class="list">${list.length ? list.map(r=>{
+        const wh = recWithholding(r);
+        const ratio = recRatio(r);
+        const badges = [
+          r.passThrough ? `<span class="tag warn">代收代付</span>` : "",
+          (r.type==="expense" && ratio<100) ? `<span class="tag info">認列${ratio}%</span>` : "",
+          wh>0 ? `<span class="tag inc">扣繳${fmt(wh)}</span>` : "",
+          r.voucherNo ? `<span class="tag">${esc(r.voucherNo)}</span>` : "",
+          r.project ? `<span class="tag">${esc(r.project)}</span>` : "",
+        ].filter(Boolean).join("");
+        const meta = [toMinguo(r.date), r.counterparty, r.payMethod, r.note].filter(Boolean).join(" · ");
+        return `<div class="item"><div class="main">
+          <div class="top"><span class="cat">${esc(catName(r.catId))}${badges}</span>
+          <span class="amt" style="color:${r.passThrough?"var(--muted)":(r.type==="income"?"var(--inc)":"var(--exp)")}">${r.type==="income"?"+":"−"}${fmt(r.amount)}</span></div>
+          <div class="sub">${esc(meta)}</div>
         </div><div class="actions">
           <button class="mini" data-act="edit" data-val="${r.id}">改</button>
           <button class="mini del" data-act="del" data-val="${r.id}">刪</button>
-        </div></div>`).join(""):`<div class="empty">沒有記錄</div>`}</div>`;
+        </div></div>`;
+      }).join("") : `<div class="empty">目前篩選條件沒有記錄</div>`}</div>`;
   }
+
+  // ===== 頁籤 3: 報稅彙總 =====
   else if(state.tab==="summary"){
-    const cs=catSummary();
-    const expCats=state.categories.filter(c=>c.type==="expense");
-    const catActual = name => filtered().filter(r=>r.type==="expense"&&catName(r.catId)===name).reduce((s,r)=>s+r.amount,0);
-    const limitCard = (()=>{
-      const rows=[];
-      if(state.categories.find(c=>c.name==="伙食費")){
-        const months = Math.max(1, new Set(filtered().map(r=>monthKey(r.date))).size);
-        const cap = 3000*months, actual = catActual("伙食費");
-        rows.push({name:"伙食費", capLabel:`3,000 × ${months} 月`, cap, actual});
+    const cs = catSummary();
+    const singleYear = state.filterYear !== "all" && state.filterMonth === "all";
+    let taxSection = "";
+
+    if(!singleYear){
+      taxSection = `<div class="banner warn">
+        <b>📌 報稅上限、損益計算表與書審純益率須以「單一完整年度」計算</b><br>
+        請點選下方年度（且月份選「全部月份」）檢視該年度完整設帳書審試算：<br>
+        ${yrList.length ? yrList.map(y=>`<button class="pillbtn" data-act="pickyear" data-val="${y}">民國 ${y} 年</button>`).join("") : "（尚無年度資料）"}
+      </div>`;
+    } else {
+      const rep = computeAnnualTaxReport(+state.filterYear);
+      const isAboveStd = rep.adjMargin !== null && rep.adjMargin >= rep.rate;
+      const pensionVal = rep.pensionInput || "";
+
+      // 書審純益率比較卡片 (已完全修正：不可由高調低，只能由低調高)
+      const marginCard = rep.t.inc <= 0 ? `<div class="card"><div class="sumhead">書審純益率比較（民國 ${rep.year} 年）</div><div class="empty">本年度尚無業務收入記錄</div></div>` : `
+      <div class="card">
+        <div class="sumhead">
+          <span>民國 ${rep.year} 年 · 書審純益率比較</span>
+          <span class="tag info">書審標準 ${rep.rate}%</span>
+        </div>
+        <div class="statrow">
+          <div class="stat"><div class="l">自調後純益率</div><div class="v" style="color:${isAboveStd?"var(--inc)":"var(--exp)"}">${rep.adjMargin.toFixed(1)}%</div></div>
+          <div class="stat"><div class="l">書審標準</div><div class="v">${rep.rate}%</div></div>
+          <div class="stat"><div class="l">帳載純益率</div><div class="v">${rep.bookMargin.toFixed(1)}%</div></div>
+        </div>
+        ${isAboveStd ? `
+          <div class="banner ok" style="margin-bottom:10px">
+            <b>✅ 自調後純益率（${rep.adjMargin.toFixed(1)}%）已達書審標準（${rep.rate}%）</b><br>
+            依國稅局規定，書審<b>「不可以以多報少，只能以少報多」</b>，因此<b>不能</b>將純益率往下調成 ${rep.rate}% 少繳稅。<br>
+            請直接依自調後所得額 <b>${fmt(rep.adjNet)} 元</b>申報（已達門檻，原則上採書面審核核定，較不易被調帳）。
+          </div>
+        ` : `
+          <div class="banner info" style="margin-bottom:10px">
+            <b>⚖️ 自調後純益率（${rep.adjMargin.toFixed(1)}%）低於書審標準（${rep.rate}%），你有兩種申報選擇：</b><br>
+            • <b>方案 A【依書審純益率 ${rep.rate}% 申報】</b>：須於損益表「自行調整後金額」<b>調減費用 ${fmt(rep.needReduceExpForBookReview)} 元</b>，申報所得額 <b>${fmt(rep.bookReviewIncome)} 元</b>（多繳一點稅，換取原則上書面審核、降低查帳風險）。<br>
+            • <b>方案 B【依帳載數核實申報】</b>：申報所得額 <b>${fmt(rep.adjNet)} 元</b>（繳較少稅、虧損可盈虧互抵，但須確保帳簿憑證齊全以備國稅局調帳查核）。
+          </div>
+        `}
+        ${state.settings.orgType==="sole" ? `
+        <div class="subpanel" style="margin-bottom:0">
+          <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+            <div style="flex:1;min-width:180px">
+              <label class="lbl" style="margin-bottom:3px">獨資 6% 自願提繳退休金（業務收入減項）</label>
+              <input type="number" inputmode="decimal" value="${pensionVal}" placeholder="輸入民國${rep.year}年自提勞退金額" data-model="s.pension.${rep.year}">
+            </div>
+            <button class="ghost" style="margin-top:18px" data-act="savesettings">儲存</button>
+          </div>
+          <div class="taxnote" style="margin-top:6px">
+            6% 上限：<b>${fmt(rep.pensionCap)}</b> 元 ｜ 可減除：<b>${fmt(rep.pensionAllowed)}</b> 元
+            ${rep.pensionAllowed>0 ? `｜ 減除後課稅所得：<b>${fmt(Math.max(0, rep.adjNet - rep.pensionAllowed))}</b> 元` : ""}
+          </div>
+        </div>` : ""}
+      </div>`;
+
+      // 有上限科目檢核
+      const capRows = [
+        {name:"交際費 (11)", label:rep.pnl["11"].capLabel, cap:rep.entCap, actual:rep.pnl["11"].afterRatio},
+        {name:"職工福利 (12)", label:rep.pnl["12"].capLabel, cap:rep.welCap, actual:rep.pnl["12"].afterRatio},
+        {name:"伙食費 (05)", label:rep.pnl["05"].capLabel, cap:rep.mealCap, actual:rep.pnl["05"].afterRatio},
+        {name:"公益慈善捐贈 (20)", label:"(收入−損費)÷1.1×10%", cap:rep.charityCap, actual:rep.charityDonationBook},
+      ];
+      if(rep.travelMealSelfDays>0 || rep.travelMealStaffDays>0 || rep.pnl["04"].book>0){
+        capRows.splice(1, 0, {
+          name:"旅費－膳雜費 (04)",
+          label:`本人${rep.travelMealSelfDays}日×700 + 職員${rep.travelMealStaffDays}日×600 (交通住宿${fmt(rep.travelTransportBook)}不計限額)`,
+          cap: rep.travelMealSelfDays*700 + rep.travelMealStaffDays*600,
+          actual: rep.travelMealSelfBook + rep.travelMealStaffBook
+        });
       }
-      if(state.categories.find(c=>c.name==="旅費")){
-        const days = filtered().filter(r=>r.type==="expense"&&catName(r.catId)==="旅費").length;
-        const cap = 700*days, actual = catActual("旅費");
-        rows.push({name:"旅費", capLabel:days?`700 × ${days} 筆(以記錄筆數概算天數,僅膳宿雜費部分)`:"尚無記錄", cap, actual});
-      }
-      if(state.categories.find(c=>c.name==="交際費")){
-        const cap = t.inc*0.07, actual = catActual("交際費");
-        rows.push({name:"交際費", capLabel:"收入 × 7%", cap, actual});
-      }
-      if(state.categories.find(c=>c.name==="捐贈")){
-        const cap = Math.max(t.net,0)*0.10, actual = catActual("捐贈");
-        rows.push({name:"捐贈(公益慈善部分)", capLabel:"淨額 × 10%(概算,國防勞軍捐贈不受此限)", cap, actual});
-      }
-      if(!rows.length) return "";
-      return `<div class="card">
-        <div class="sumhead">有金額上限科目 · 上限 / 現在 / 差多少</div>
-        ${rows.map(r=>{
-          const diff=r.cap-r.actual, over=diff<0;
+
+      const limitCard = `<div class="card">
+        <div class="sumhead">法定限額科目檢核（民國 ${rep.year} 年）</div>
+        ${capRows.map(r=>{
+          const diff = r.cap - r.actual, over = diff < 0;
           return `<div class="taxrow">
-            <div class="tname">${esc(r.name)}<span class="tag" style="margin-left:8px">${r.capLabel}</span></div>
-            <div class="statrow" style="margin-top:8px;margin-bottom:0">
+            <div class="tname">${esc(r.name)}<span class="tag">${esc(r.label)}</span></div>
+            <div class="statrow" style="margin-top:7px;margin-bottom:0">
               <div class="stat"><div class="l">上限</div><div class="v">${fmt(r.cap)}</div></div>
-              <div class="stat"><div class="l">現在</div><div class="v">${fmt(r.actual)}</div></div>
-              <div class="stat"><div class="l">${over?"已超過":"還可報"}</div><div class="v" style="color:${over?"var(--exp)":"var(--inc)"}">${over?"−":""}${fmt(Math.abs(diff))}</div></div>
+              <div class="stat"><div class="l">目前(認列後)</div><div class="v">${fmt(r.actual)}</div></div>
+              <div class="stat"><div class="l">${over?"超限剔除":"尚有額度"}</div><div class="v" style="color:${over?"var(--exp)":"var(--inc)"}">${over?"−":""}${fmt(Math.abs(diff))}</div></div>
             </div>
           </div>`;
         }).join("")}
-        <div class="taxnote">伙食費上限以「目前篩選範圍內有交易的月份數」概算;旅費上限只適用膳宿雜費(三餐/住宿/雜支),以「旅費記錄筆數」概算出差天數(每筆視為1天)——若這筆金額裡包含機票、高鐵等交通費,交通費部分是實支實付、不受此上限限制,故實際可報金額可能高於此處試算,僅供快速參考。</div>
       </div>`;
-    })();
-    const margin = t.inc>0 ? (t.net/t.inc*100) : null;
-    const marginCard = margin===null ? "" : (()=>{
-      const diff = margin - BOOK_REVIEW_MARGIN*100;
-      const good = diff>=0;
-      const advice = good
-        ? `你目前的實際純益率(${margin.toFixed(1)}%)高於建築師書審標準(${(BOOK_REVIEW_MARGIN*100).toFixed(0)}%)。若已依法設帳、保存憑證,改採「書審純益率申報」以收入 × ${(BOOK_REVIEW_MARGIN*100).toFixed(0)}% 計算所得額,會比用帳載實際數字申報繳更少的稅。`
-        : `你目前的實際純益率(${margin.toFixed(1)}%)低於建築師書審標準(${(BOOK_REVIEW_MARGIN*100).toFixed(0)}%)。用「帳載核實申報」(依實際收支數字)對你較有利,因為實際所得額低於書審標準所得(收入 × ${(BOOK_REVIEW_MARGIN*100).toFixed(0)}%);前提是要依法設帳並保存憑證,否則只能依部頒標準(收入×35%費用)申報。`;
-      return `<div class="card">
-        <div class="sumhead">純益率比較(建築師書審標準 ${(BOOK_REVIEW_MARGIN*100).toFixed(0)}%)</div>
-        <div class="statrow">
-          <div class="stat"><div class="l">目前純益率</div><div class="v" style="color:${good?"var(--inc)":"var(--exp)"}">${margin.toFixed(1)}%</div></div>
-          <div class="stat"><div class="l">書審標準</div><div class="v">${(BOOK_REVIEW_MARGIN*100).toFixed(0)}%</div></div>
-          <div class="stat"><div class="l">差距</div><div class="v" style="color:${good?"var(--inc)":"var(--exp)"}">${good?"+":""}${diff.toFixed(1)}%</div></div>
-        </div>
-        <div class="taxnote" style="margin-top:0">${advice}</div>
+
+      // 國稅局損益計算表對照 (帳載 vs 自行調整後)
+      const activePnl = PNL_CODES.map(p=>rep.pnl[p.code]).filter(r=>r.book>0 || r.adj>0);
+      const pnlCard = `<div class="card">
+        <div class="sumhead">國稅局「損益計算表」對照（民國 ${rep.year} 年）</div>
+        <table class="pnl-table">
+          <thead><tr><th>項目</th><th>帳載金額</th><th>自行調整後</th></tr></thead>
+          <tbody>
+            <tr><td><b>1. 本年度收入總額</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td></tr>
+            ${activePnl.map(r=>`<tr>
+              <td>${esc(r.name)}${r.book!==r.adj?`<span class="tag warn">調減${fmt(r.book-r.adj)}</span>`:""}</td>
+              <td>${fmt(r.book)}</td>
+              <td>${fmt(r.adj)}</td>
+            </tr>`).join("")}
+            <tr class="total"><td>2. 本年度費用總額</td><td style="color:var(--exp)">${fmt(rep.totalBookExp)}</td><td style="color:var(--exp)">${fmt(rep.totalAdjExp)}</td></tr>
+            <tr class="total"><td>3. 本年度所得總額</td><td>${fmt(rep.bookNet)}</td><td>${fmt(rep.adjNet)}</td></tr>
+          </tbody>
+        </table>
+        <div class="taxnote">※ 自行調整後金額已自動套用：家庭合用比例、財產目錄年度折舊（小客車上限250萬）、交際費/職工福利/伙食費/旅費膳雜費/捐贈法定限額。</div>
       </div>`;
-    })();
-    const taxCard=`<div class="card">
-      <div class="sumhead">各科目報帳上限參考(建築師業)</div>
-      <div class="taxnote" style="margin-top:0;margin-bottom:10px">未依法設帳者,整體必要費用概算上限:收入 × 35% = <span class="tval">${fmt(t.inc*0.35)}</span> 元(113年度建築師費用標準,僅供整體概算,非逐科目上限)</div>
-      ${expCats.map(c=>{
-        const lim=TAX_LIMITS[c.name];
-        let desc, note;
-        if(!lim){ desc="無明文金額上限,取具合法憑證且與業務相關即可核實認列"; note=""; }
-        else if(lim.kind==="percent"){ desc=`${lim.label} = <span class="tval">${fmt(t.inc*lim.rate)}</span> 元`; note=lim.note||""; }
-        else if(lim.kind==="percentNet"){ desc=`${lim.label}(概算:淨額 × ${(lim.rate*100).toFixed(0)}% ≈ <span class="tval">${fmt(Math.max(t.net,0)*lim.rate)}</span> 元,實際應依核定所得公式計算,僅供參考)`; note=lim.note||""; }
-        else { desc=lim.label; note=lim.note||lim.note2||""; }
-        return `<div class="taxrow"><div class="tname">${esc(c.name)}</div><div class="tdesc">${desc}${note?` <span class="tag" style="margin-left:0">${esc(note)}</span>`:""}</div></div>`;
-      }).join("")}
-      <div class="taxnote">資料來源:財政部113年度執行業務者費用標準、執行業務所得查核辦法。僅供參考試算,實際申報請以憑證及最新法規為準。</div>
-      </div>`;
-    body=filterBar+
-      statRow({l:"總收入",v:t.inc,c:"var(--inc)"},{l:"總支出",v:t.exp,c:"var(--exp)"},{l:"淨額",v:t.net,c:t.net>=0?"var(--inc)":"var(--exp)"})+
-      `<button class="export" data-act="export">⬇ 匯出 Excel</button>
-      <div class="card"><div class="sumhead">各科目彙總</div>
-      ${cs.length?cs.map(c=>`<div class="sumrow"><span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span></span>
-        <span style="color:${c.total>=0?"var(--inc)":"var(--exp)"};font-variant-numeric:tabular-nums">${fmt(c.total)}</span></div>`).join(""):`<div class="empty">沒有資料</div>`}
-      </div>
-      ${limitCard}
-      ${marginCard}
-      ${taxCard}`;
+
+      // 風險檢核提醒
+      const warnCard = rep.warnings.length ? `<div class="card">
+        <div class="sumhead">建築師報稅檢核提醒</div>
+        ${rep.warnings.map(w=>`<div class="banner warn" style="margin-bottom:8px">${w}</div>`).join("")}
+      </div>` : "";
+
+      taxSection = marginCard + warnCard + pnlCard + limitCard;
+    }
+
+    // 法規參考卡
+    const taxRefCard = `<div class="card">
+      <div class="sumhead">建築師各科目報帳規定速查</div>
+      <div class="taxnote" style="margin-top:0;margin-bottom:10px">未依法設帳者（部頒標準）：費用率 35%（純益率 65%），無法再減除任何費用或盈虧互抵。</div>
+      ${PNL_CODES.filter(p=>TAX_LIMITS[p.code]).map(p=>`<div class="taxrow">
+        <div class="tname">${esc(p.name)} <span class="tag">${esc(TAX_LIMITS[p.code].note)}</span></div>
+        <div class="tdesc">${esc(TAX_LIMITS[p.code].label)}</div>
+      </div>`).join("")}
+    </div>`;
+
+    body = filterBar +
+      statRow(
+        {l:"總收入",v:t.inc,c:"var(--inc)"},
+        {l:"總支出(帳載)",v:t.exp,c:"var(--exp)"},
+        {l:"支出(認列後)",v:t.expAdj,c:"var(--exp)"}
+      ) +
+      `<div class="row" style="margin-bottom:12px">
+        <button class="export" style="margin-bottom:0;flex:2" data-act="export">⬇ 匯出報稅 Excel</button>
+        <button class="export sec" style="margin-bottom:0;flex:1" data-act="exportcsv">收入明細 CSV</button>
+      </div>` +
+      taxSection +
+      `<div class="card"><div class="sumhead">各科目彙總</div>
+      ${cs.length ? cs.map(c=>`<div class="sumrow">
+        <span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span>${c.taxCode?`<span class="tag">(${c.taxCode})</span>`:""}</span>
+        <span style="color:${c.type==="income"?"var(--inc)":"var(--exp)"};font-variant-numeric:tabular-nums">
+          ${fmt(c.book)}${c.type==="expense" && c.book!==c.adj ? ` <span class="tag info">自調 ${fmt(c.adj)}</span>` : ""}
+        </span>
+      </div>`).join("") : `<div class="empty">沒有資料</div>`}
+      </div>` +
+      taxRefCard;
   }
-  else if(state.tab==="categories"){
-    body=`<div class="card">
-      <div class="sumhead">新增科目</div>
+
+  // ===== 頁籤 4: 財產目錄與折舊 =====
+  else if(state.tab==="assets"){
+    const curY = state.filterYear!=="all" ? +state.filterYear : (new Date().getFullYear()-1911);
+    const depTot = totalDepreciationForYear(curY);
+    body = `<div class="card">
+      <div class="sumhead">${state.editingAssetId?"編輯財產":"新增財產目錄（> 8萬元設備／公務車）"}</div>
+      <div class="field"><label class="lbl">設備或生財器具名稱</label><input type="text" value="${esc(state.af.name)}" placeholder="例：Mac Studio 工作站、繪圖機、公務小客車" data-model="af.name"></div>
+      <div class="row2">
+        <div class="field"><label class="lbl">取得日期</label><input type="date" value="${state.af.date}" data-model="af.date"></div>
+        <div class="field"><label class="lbl">取得原價（元）</label><input type="number" inputmode="decimal" value="${state.af.cost}" placeholder="0" data-model="af.cost"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label class="lbl">耐用年數（平均法）</label><input type="number" inputmode="numeric" value="${state.af.years}" min="1" data-model="af.years"></div>
+        <div class="field"><label class="lbl">預留殘值（通常填 0）</label><input type="number" inputmode="decimal" value="${state.af.salvage}" data-model="af.salvage"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label class="lbl">業務使用比例 %</label><input type="number" inputmode="decimal" value="${state.af.ratio}" min="0" max="100" data-model="af.ratio"></div>
+        <div class="field"><label class="lbl">備註（車牌/地址）</label><input type="text" value="${esc(state.af.note)}" placeholder="汽車請註明車牌" data-model="af.note"></div>
+      </div>
+      <div class="field">
+        <label style="font-size:13px;color:var(--muted);cursor:pointer">
+          <input type="checkbox" data-model="af.isCar"${state.af.isCar?" checked":""}>
+          乘人小客車（依法計提折舊成本以 250 萬元為限，以 1 輛為限；家庭合用請將比例填 50%）
+        </label>
+      </div>
+      <div class="row">
+        <button class="primary" data-act="submitasset">${state.editingAssetId?"儲存修改":"加入財產目錄"}</button>
+        ${state.editingAssetId?`<button class="ghost" data-act="cancelasset">取消</button>`:""}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sumhead">
+        <span>財產目錄清單（民國 ${curY} 年折舊試算）</span>
+        <span class="tag info">年度折舊 ${fmt(depTot.adj)} 元</span>
+      </div>
+      ${state.assets.length ? state.assets.map(a=>{
+        const d = calcAssetDepForYear(a, curY);
+        return `<div class="sumrow">
+          <div style="flex:1;min-width:0">
+            <div><b>${esc(a.name)}</b>${a.isCar?`<span class="tag warn">小客車</span>`:""}${(a.ratio??100)<100?`<span class="tag info">業務${a.ratio}%</span>`:""}</div>
+            <div class="taxnote" style="margin-top:2px">
+              取得 ${toMinguo(a.date)} ｜ 原價 ${fmt(a.cost)} ｜ 耐用 ${a.years} 年 ｜ 民國${curY}年折舊：帳載 ${fmt(d.book)} / 自調 <b>${fmt(d.adj)}</b>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="mini" data-act="editasset" data-val="${a.id}">改</button>
+            <button class="mini del" data-act="delasset" data-val="${a.id}">刪</button>
+          </div>
+        </div>`;
+      }).join("") : `<div class="empty">尚無固定資產；折舊金額會自動計入該年度損益表 (17) 折舊</div>`}
+    </div>`;
+  }
+
+  // ===== 頁籤 5: 科目與設定/備份 =====
+  else if(state.tab==="settings"){
+    const kb = (state.rawDocBytes / 1024).toFixed(1);
+    const pct = Math.min(100, (state.rawDocBytes / 1048576 * 100)).toFixed(1);
+    body = `
+    <div class="card">
+      <div class="sumhead">資料備份與還原（帳簿依法保存 10 年）</div>
+      <div class="banner ok" style="margin-bottom:10px">
+        目前雲端共有 <b>${state.records.length}</b> 筆收支、<b>${state.categories.length}</b> 個科目、<b>${state.assets.length}</b> 筆財產目錄。<br>
+        單檔容量使用：<b>${kb} KB / 1024 KB</b>（${pct}%）
+        ${state.backupInfo ? `<br>✅ 已於本機自動保留升級前雲端快照（${state.backupInfo.recordCount} 筆，${state.backupInfo.savedAt.slice(0,10)}）。` : ""}
+      </div>
+      <button class="export" data-act="backupjson">⬇ 立即下載完整 JSON 備份（建議存至雲端硬碟）</button>
+      ${state.backupInfo ? `<button class="export sec" data-act="backupv1json">⬇ 下載升級前原始雲端快照 (JSON)</button>` : ""}
+      <button class="export warn" style="margin-bottom:0" data-act="triggerimport">⬆ 從 JSON 備份檔還原資料</button>
+      <input type="file" id="importJsonInput" accept=".json" style="display:none">
+    </div>
+
+    <div class="card">
+      <div class="sumhead">建築師事務所稅務設定</div>
+      <div class="row2">
+        <div class="field"><label class="lbl">執業型態</label>
+          <select data-model="s.orgType">
+            <option value="sole"${state.settings.orgType==="sole"?" selected":""}>獨資建築師事務所</option>
+            <option value="partnership"${state.settings.orgType==="partnership"?" selected":""}>聯合／合夥事務所</option>
+          </select>
+        </div>
+        <div class="field"><label class="lbl">受僱員工人數（不含獨資本人）</label>
+          <input type="number" inputmode="numeric" min="0" value="${state.settings.staffCount}" data-model="s.staffCount">
+        </div>
+      </div>
+      <div class="field"><label class="lbl">轄區國稅局書審純益率標準（%）（建築師一般為 20%）</label>
+        <input type="number" inputmode="decimal" min="1" max="100" value="${state.settings.bookReviewRate}" data-model="s.bookReviewRate">
+      </div>
+      <button class="primary" style="width:100%" data-act="savesettings">儲存稅務設定</button>
+    </div>
+
+    <div class="card">
+      <div class="sumhead">
+        <span>科目管理</span>
+        <button class="mini hi" data-act="addstdcats">＋ 一鍵補齊建築師標準科目</button>
+      </div>
       <div class="field"><div class="seg">
         <button class="segbtn ${state.newCat.type==="expense"?"exp":""}" data-act="newcattype" data-val="expense">支出科目</button>
         <button class="segbtn ${state.newCat.type==="income"?"inc":""}" data-act="newcattype" data-val="income">收入科目</button>
       </div></div>
-      <div class="row"><input type="text" placeholder="科目名稱" value="${esc(state.newCat.name)}" data-model="newCat.name" style="flex:1">
-        <button class="primary" data-act="addcat" style="flex:0 0 auto;padding:12px 20px">新增</button></div>
-      <div class="sumhead" style="margin-top:18px">現有科目</div>
-      ${state.categories.map(c=>`<div class="sumrow"><span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span></span>
-        <button class="mini del" data-act="delcat" data-val="${c.id}">刪除</button></div>`).join("")}
+      ${state.newCat.type==="expense" ? `
+      <div class="field"><label class="lbl">對應國稅局損益表項目</label>
+        <select data-model="newCat.taxCode">
+          ${PNL_CODES.map(p=>`<option value="${p.code}"${state.newCat.taxCode===p.code?" selected":""}>${esc(p.name)}</option>`).join("")}
+        </select>
+      </div>` : ""}
+      <div class="row"><input type="text" placeholder="新科目名稱" value="${esc(state.newCat.name)}" data-model="newCat.name" style="flex:1">
+        <button class="primary" data-act="addcat" style="flex:0 0 auto;padding:11px 18px">新增</button></div>
+      <div class="sumhead" style="margin-top:16px">現有科目（共 ${state.categories.length} 個）</div>
+      ${state.categories.map(c=>{
+        const code = inferTaxCode(c);
+        return `<div class="sumrow">
+          <span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span>${code?`<span class="tag">(${code})</span>`:""}</span>
+          <button class="mini del" data-act="delcat" data-val="${c.id}">刪除</button>
+        </div>`;
+      }).join("")}
     </div>`;
   }
 
@@ -474,15 +1525,19 @@ function render(){
       <div class="who"><b>${esc(state.user.displayName||state.user.email||"")}</b>
         <button class="logout" data-act="logout">登出</button></div>
     </header>
-    <div style="margin-bottom:12px"><span class="sync">☁ 已同步(手機/電腦共用)</span></div>
+    <div class="sync-bar">
+      <span id="syncBadge" class="sync${saving?" saving":""}">${saving?"☁ 同步儲存中…":"☁ 已同步 (手機/電腦共用)"}</span>
+      <button class="mini" data-act="backupjson">⬇ 快速備份 JSON</button>
+    </div>
     <nav class="tabs">
       <button class="tab ${state.tab==="entry"?"active":""}" data-act="tab" data-val="entry">${state.editingId?"編輯":"記一筆"}</button>
       <button class="tab ${state.tab==="list"?"active":""}" data-act="tab" data-val="list">明細</button>
-      <button class="tab ${state.tab==="summary"?"active":""}" data-act="tab" data-val="summary">彙總</button>
-      <button class="tab ${state.tab==="categories"?"active":""}" data-act="tab" data-val="categories">科目</button>
+      <button class="tab ${state.tab==="summary"?"active":""}" data-act="tab" data-val="summary">報稅彙總</button>
+      <button class="tab ${state.tab==="assets"?"active":""}" data-act="tab" data-val="assets">財產</button>
+      <button class="tab ${state.tab==="settings"?"active":""}" data-act="tab" data-val="settings">設定/備份</button>
     </nav>
     ${body}
-    <footer>書審報稅記帳 · 資料儲存於你的 Firebase,僅你本人可存取,手機與電腦自動同步</footer>`;
+    <footer>建築師設帳書審記帳 · 帳簿依法保存 10 年、憑證保存 5 年，請定期下載 JSON 備份</footer>`;
 }
 </script>
 </body>
