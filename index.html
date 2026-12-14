@@ -255,7 +255,7 @@ const DEFAULT_SETTINGS = {
   staffCount: 0,           // 受僱員工人數 (影響伙食費上限)
   voluntaryPension: {},    // { "114": 50000 } 獨資 6% 自願提繳退休金 (業務收入減項)
   geminiApiKey: "",        // Google AI Studio Gemini API Key (僅存於個人雲端帳號)
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
 };
 
 // ===== 工具函式 =====
@@ -357,6 +357,9 @@ function subscribe(uid){
         ...(d.settings || {}),
         voluntaryPension: { ...(d.settings?.voluntaryPension || {}) }
       };
+      if(["gemini-2.5-flash","gemini-2.5-flash-lite","gemini-2.0-flash"].includes(state.settings.geminiModel)){
+        state.settings.geminiModel = "gemini-3.5-flash-lite";
+      }
       state.lastUpdatedAt = d.updatedAt || 0;
     } else {
       state.records=[]; state.categories=DEFAULT_CATEGORIES; state.assets=[];
@@ -861,7 +864,7 @@ async function scanReceiptWithAI(file){
     }
     return;
   }
-  const model = state.settings.geminiModel || "gemini-2.5-flash";
+  const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
   state.ai = {busy:true, previewUrl:"", status:"壓縮圖片並上傳 AI 辨識中…", error:"", tip:""};
   render();
 
@@ -970,7 +973,7 @@ async function scanReceiptWithAI(file){
 async function testGeminiKey(){
   const apiKey = (state.settings.geminiApiKey || "").trim();
   if(!apiKey){ alert("請先貼上 Gemini API Key"); return; }
-  const model = state.settings.geminiModel || "gemini-2.5-flash";
+  const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
   try{
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
@@ -1744,9 +1747,8 @@ function render(){
       </div>
       <div class="field"><label class="lbl">辨識模型</label>
         <select data-model="s.geminiModel">
-          <option value="gemini-2.5-flash"${(state.settings.geminiModel||"gemini-2.5-flash")==="gemini-2.5-flash"?" selected":""}>gemini-2.5-flash（推薦・精準快速）</option>
-          <option value="gemini-2.5-flash-lite"${state.settings.geminiModel==="gemini-2.5-flash-lite"?" selected":""}>gemini-2.5-flash-lite（最省額度）</option>
-          <option value="gemini-2.0-flash"${state.settings.geminiModel==="gemini-2.0-flash"?" selected":""}>gemini-2.0-flash（穩定備用）</option>
+          <option value="gemini-3.5-flash-lite"${(state.settings.geminiModel||"gemini-3.5-flash-lite")==="gemini-3.5-flash-lite"?" selected":""}>gemini-3.5-flash-lite（推薦・最新快速）</option>
+          <option value="gemini-3.5-flash"${state.settings.geminiModel==="gemini-3.5-flash"?" selected":""}>gemini-3.5-flash（高精準度）</option>
         </select>
       </div>
       <div class="row">
