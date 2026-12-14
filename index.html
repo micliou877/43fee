@@ -94,6 +94,14 @@
   .pnl-table tr.total td{font-weight:700;border-top:2px solid var(--line2);background:#faf9f5;}
   .toggle-link{background:none;border:none;color:var(--green);font-size:13px;font-weight:600;cursor:pointer;padding:4px 0;font-family:inherit;margin-bottom:10px;}
   .subpanel{background:#faf9f5;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:13px;}
+  .ai-box{background:linear-gradient(135deg,#f0fdf4 0%,#eff6ff 100%);border:1px solid #bbf7d0;border-radius:12px;padding:12px;margin-bottom:14px;}
+  .ai-head{font-size:13.5px;font-weight:700;color:#14532d;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;}
+  .ai-btns{display:flex;gap:8px;}
+  .ai-btn{flex:1;padding:10px 8px;border:1px solid #86efac;background:#fff;color:#14532d;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center;}
+  .ai-btn:disabled{opacity:.6;cursor:wait;}
+  .ai-preview{display:flex;gap:10px;align-items:center;margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;}
+  .ai-preview img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);flex-shrink:0;}
+  .ai-preview .ai-msg{font-size:12px;line-height:1.55;color:var(--text);flex:1;}
   footer{margin-top:22px;font-size:12px;color:var(--hint);text-align:center;line-height:1.7;}
   .login{max-width:380px;margin:80px auto;text-align:center;padding:0 20px;}
   .login h1{font-size:22px;margin-bottom:8px;}
@@ -246,6 +254,8 @@ const DEFAULT_SETTINGS = {
   orgType: "sole",         // sole: 獨資, partnership: 合夥
   staffCount: 0,           // 受僱員工人數 (影響伙食費上限)
   voluntaryPension: {},    // { "114": 50000 } 獨資 6% 自願提繳退休金 (業務收入減項)
+  geminiApiKey: "",        // Google AI Studio Gemini API Key (僅存於個人雲端帳號)
+  geminiModel: "gemini-2.5-flash",
 };
 
 // ===== 工具函式 =====
@@ -289,6 +299,7 @@ let state = {
   newCat:{name:"",type:"expense",taxCode:"99"},
   backupInfo:null,
   rawDocBytes:0,
+  ai:{busy:false, previewUrl:"", status:"", error:"", tip:""},
 };
 let app, auth, db, unsub=null, saving=false;
 
@@ -680,7 +691,7 @@ function submitRecord(){
   resetForm(); state.tab="list"; save(); render();
 }
 
-function resetForm(){ state.editingId=null; state.f=blankForm(); state.showExtra=false; }
+function resetForm(){ state.editingId=null; state.f=blankForm(); state.showExtra=false; state.ai={busy:false,previewUrl:"",status:"",error:"",tip:""}; }
 
 function startEdit(id){
   const r=state.records.find(x=>x.id===id); if(!r) return;
@@ -777,6 +788,202 @@ function delAsset(id){
   if(!confirm("確定刪除此筆財產目錄？")) return;
   state.assets = state.assets.filter(x=>x.id!==id);
   save(); render();
+}
+
+// ===== AI 憑證掃描辨識 (Google Gemini Vision) =====
+function compressImageToBase64(file, maxSide=1400, quality=0.82){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("讀取圖片失敗"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("無法解析圖片格式"));
+      img.onload = () => {
+        let w = img.width, h = img.height;
+        if(w > maxSide || h > maxSide){
+          if(w >= h){ h = Math.round(h * maxSide / w); w = maxSide; }
+          else { w = Math.round(w * maxSide / h); h = maxSide; }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        resolve({ dataUrl, base64: dataUrl.split(",")[1], mimeType: "image/jpeg" });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function normalizeMinguoDate(str){
+  if(!str) return todayISO();
+  const s = String(str).trim().replace(/[年.]/g,"-").replace(/[月]/g,"-").replace(/[日]/g,"");
+  const mIso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if(mIso) return `${mIso[1]}-${String(mIso[2]).padStart(2,"0")}-${String(mIso[3]).padStart(2,"0")}`;
+  const mRoc = s.match(/^(\d{2,3})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if(mRoc) return `${parseInt(mRoc[1],10)+1911}-${String(mRoc[2]).padStart(2,"0")}-${String(mRoc[3]).padStart(2,"0")}`;
+  return todayISO();
+}
+
+function parseAiReceiptResponse(rawText){
+  let cleaned = String(rawText || "").trim();
+  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if(fence) cleaned = fence[1].trim();
+  const obj = JSON.parse(cleaned);
+  const type = obj.type === "income" ? "income" : "expense";
+  const amount = Number(String(obj.amount ?? 0).replace(/,/g,"")) || 0;
+  const withholding = type === "income" ? (Number(String(obj.withholding ?? 0).replace(/,/g,"")) || 0) : 0;
+  return {
+    date: normalizeMinguoDate(obj.date),
+    type,
+    amount,
+    withholding,
+    categoryName: String(obj.categoryName || "").trim(),
+    voucherNo: String(obj.voucherNo || "").trim(),
+    counterparty: String(obj.counterparty || "").trim(),
+    payMethod: ["銀行轉帳","公會轉付","現金","信用卡","支票"].includes(obj.payMethod) ? obj.payMethod : "",
+    project: String(obj.project || "").trim(),
+    note: String(obj.note || "").trim(),
+    travelSub: ["transport_lodging","meal_self","meal_staff","abroad"].includes(obj.travelSub) ? obj.travelSub : "transport_lodging",
+    travelDays: Math.max(1, parseInt(obj.travelDays, 10) || 1),
+    ratio: (obj.ratio !== undefined && obj.ratio !== null && !isNaN(Number(obj.ratio))) ? Math.min(100, Math.max(0, Number(obj.ratio))) : 100,
+    aiTip: String(obj.aiTip || "").trim(),
+  };
+}
+
+async function scanReceiptWithAI(file){
+  const apiKey = (state.settings.geminiApiKey || "").trim();
+  if(!apiKey){
+    if(confirm("尚未設定 Gemini API Key，要前往「設定/備份」貼上免費的 Google AI Studio API Key 嗎？")){
+      state.tab = "settings"; render();
+    }
+    return;
+  }
+  const model = state.settings.geminiModel || "gemini-2.5-flash";
+  state.ai = {busy:true, previewUrl:"", status:"壓縮圖片並上傳 AI 辨識中…", error:"", tip:""};
+  render();
+
+  try{
+    const img = await compressImageToBase64(file);
+    state.ai.previewUrl = img.dataUrl;
+    render();
+
+    const expNames = state.categories.filter(c=>c.type==="expense").map(c=>c.name);
+    const incNames = state.categories.filter(c=>c.type==="income").map(c=>c.name);
+    const prompt = `你是台灣建築師事務所的專業稅務會計助理。請辨識這張收據、統一發票、高鐵/台鐵車票、加油單、帳單、或扣繳憑單/公會轉付單，並只回傳一個 JSON 物件（不要任何額外說明文字）。
+
+可選支出科目：${JSON.stringify(expNames)}
+可選收入科目：${JSON.stringify(incNames)}
+今日日期：${todayISO()}
+
+請嚴格依下列 JSON 欄位回傳：
+{
+  "date": "YYYY-MM-DD（台灣民國年請務必 +1911 轉成西元年，例如 114/03/15 -> 2025-03-15；找不到日期才用今日）",
+  "type": "expense 或 income（扣繳憑單、公會轉付單、收款收據為 income，其餘消費單據為 expense）",
+  "amount": 總金額純數字（含稅總計；若為扣繳憑單請填給付總額）,
+  "withholding": 扣繳稅額純數字（僅 income 有扣繳時填，否則 0）,
+  "categoryName": "請從上面對應類型的可選科目中挑出最精確的一個名稱",
+  "voucherNo": "發票字軌號碼（如 AB-12345678）或收據編號，無則空字串",
+  "counterparty": "賣方／店家／委託人名稱（若有統編可附在括號內），無則空字串",
+  "payMethod": "銀行轉帳、公會轉付、現金、信用卡、支票 五選一，無法判斷則空字串",
+  "project": "若單據上有案號或建照文號請填，否則空字串",
+  "note": "簡短清楚的中文摘要（15字內，例如：中油加油、高鐵板橋-台中、GPT月費、餐廳餐費）",
+  "travelSub": "若屬旅費：高鐵/台鐵/機票/住宿填 transport_lodging，國內餐飲雜支填 meal_self，國外填 abroad；非旅費填 transport_lodging",
+  "travelDays": 1,
+  "ratio": 100,
+  "aiTip": "若有報稅注意事項（如未打事務所統編、疑似個人消費、單筆超過8萬元需列財產目錄等）寫一句簡短中文提醒，沒有則空字串"
+}`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: img.mimeType, data: img.base64 } }
+          ]
+        }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+      })
+    });
+
+    const data = await res.json();
+    if(!res.ok){
+      const msg = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if(!rawText) throw new Error("AI 未回傳辨識結果，請確認圖片清晰後重試");
+
+    const parsed = parseAiReceiptResponse(rawText);
+
+    // 對應到現有科目 ID
+    const pool = state.categories.filter(c=>c.type===parsed.type);
+    let matchedCat = pool.find(c=>c.name===parsed.categoryName)
+      || pool.find(c=>parsed.categoryName && (c.name.includes(parsed.categoryName) || parsed.categoryName.includes(c.name)))
+      || pool[0];
+
+    state.f = {
+      ...state.f,
+      date: parsed.date,
+      type: parsed.type,
+      cat: matchedCat ? matchedCat.id : state.f.cat,
+      amount: parsed.amount > 0 ? String(parsed.amount) : "",
+      withholding: parsed.withholding > 0 ? String(parsed.withholding) : "",
+      note: parsed.note,
+      ratio: String(parsed.ratio),
+      travelSub: parsed.travelSub,
+      travelDays: String(parsed.travelDays),
+      voucherNo: parsed.voucherNo,
+      counterparty: parsed.counterparty,
+      payMethod: parsed.payMethod,
+      project: parsed.project,
+    };
+    if(parsed.voucherNo || parsed.counterparty || parsed.payMethod || parsed.project){
+      state.showExtra = true;
+    }
+    state.ai = {
+      busy: false,
+      previewUrl: img.dataUrl,
+      status: `✅ 辨識完成！已自動填入表單（${matchedCat?.name||""} ${parsed.amount?fmt(parsed.amount)+" 元":""}），請核對後按「新增記錄」。`,
+      error: "",
+      tip: parsed.aiTip
+    };
+    render();
+  }catch(e){
+    console.error("AI 辨識錯誤:", e);
+    state.ai = {
+      busy: false,
+      previewUrl: state.ai.previewUrl,
+      status: "",
+      error: "辨識失敗：" + e.message,
+      tip: ""
+    };
+    render();
+  }
+}
+
+async function testGeminiKey(){
+  const apiKey = (state.settings.geminiApiKey || "").trim();
+  if(!apiKey){ alert("請先貼上 Gemini API Key"); return; }
+  const model = state.settings.geminiModel || "gemini-2.5-flash";
+  try{
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ contents:[{ parts:[{ text:"請回覆 OK" }] }] })
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    alert(`✅ 連線成功！模型 ${model} 可正常使用。記得按「儲存 AI 設定」同步到雲端。`);
+  }catch(e){
+    alert("❌ 連線失敗：" + e.message);
+  }
 }
 
 // ===== JSON 備份與還原 =====
@@ -1002,11 +1209,20 @@ el.addEventListener("click", e=>{
   else if(a==="backupjson") exportBackupJSON();
   else if(a==="backupv1json") exportPreV2BackupJSON();
   else if(a==="triggerimport"){ document.getElementById("importJsonInput")?.click(); }
+  else if(a==="scanCamera"){ document.getElementById("aiCameraInput")?.click(); }
+  else if(a==="scanGallery"){ document.getElementById("aiGalleryInput")?.click(); }
+  else if(a==="clearai"){ state.ai={busy:false,previewUrl:"",status:"",error:"",tip:""}; render(); }
+  else if(a==="testgemini") testGeminiKey();
 });
 
 el.addEventListener("change", e=>{
   if(e.target.id==="importJsonInput" && e.target.files?.[0]){
     importBackupJSON(e.target.files[0]);
+    e.target.value="";
+    return;
+  }
+  if((e.target.id==="aiCameraInput" || e.target.id==="aiGalleryInput") && e.target.files?.[0]){
+    scanReceiptWithAI(e.target.files[0]);
     e.target.value="";
     return;
   }
@@ -1025,6 +1241,7 @@ el.addEventListener("change", e=>{
   else if(path==="filterMonth"){ state.filterMonth=val; render(); }
   else if(path==="newCat.taxCode"){ state.newCat.taxCode=val; }
   else if(path==="s.orgType"){ state.settings.orgType=val; render(); }
+  else if(path==="s.geminiModel"){ state.settings.geminiModel=val; }
 });
 
 el.addEventListener("input", e=>{
@@ -1064,6 +1281,7 @@ el.addEventListener("input", e=>{
   else if(path==="af.note") state.af.note=val;
   else if(path==="s.bookReviewRate") state.settings.bookReviewRate = parseFloat(val)||20;
   else if(path==="s.staffCount") state.settings.staffCount = Math.max(0, parseInt(val,10)||0);
+  else if(path==="s.geminiApiKey") state.settings.geminiApiKey = val.trim();
   else if(path.startsWith("s.pension.")){
     const yr = path.split(".")[2];
     if(!state.settings.voluntaryPension) state.settings.voluntaryPension={};
@@ -1112,7 +1330,31 @@ function render(){
     const amtNum = parseFloat(state.f.amount)||0;
     const showHomeShare = state.f.type==="expense" && isHomeShareCandidate(curCat?.name);
 
+    const hasAiKey = !!(state.settings.geminiApiKey || "").trim();
     body = `<div class="card">
+      <div class="ai-box">
+        <div class="ai-head">
+          <span>🤖 AI 憑證掃描辨識（發票／收據／車票／扣繳單）</span>
+          ${hasAiKey ? `<span class="tag inc">Gemini 已就緒</span>` : `<button class="mini" data-act="tab" data-val="settings">先設定 Key</button>`}
+        </div>
+        <div class="ai-btns">
+          <button class="ai-btn" data-act="scanCamera"${state.ai.busy?" disabled":""}>📷 拍照辨識</button>
+          <button class="ai-btn" data-act="scanGallery"${state.ai.busy?" disabled":""}>🖼 選取圖片</button>
+        </div>
+        <input type="file" id="aiCameraInput" accept="image/*" capture="environment" style="display:none">
+        <input type="file" id="aiGalleryInput" accept="image/*" style="display:none">
+        ${(state.ai.busy || state.ai.status || state.ai.error) ? `
+          <div class="ai-preview">
+            ${state.ai.previewUrl ? `<img src="${state.ai.previewUrl}" alt="憑證預覽">` : ""}
+            <div class="ai-msg">
+              ${state.ai.busy ? `<b>⏳ ${esc(state.ai.status)}</b>` : ""}
+              ${state.ai.status && !state.ai.busy ? `<div style="color:var(--inc)">${esc(state.ai.status)}</div>` : ""}
+              ${state.ai.tip ? `<div style="color:#92400e;margin-top:4px">💡 ${esc(state.ai.tip)}</div>` : ""}
+              ${state.ai.error ? `<div style="color:var(--exp)">${esc(state.ai.error)}</div>` : ""}
+            </div>
+            ${!state.ai.busy ? `<button class="mini" data-act="clearai">✕</button>` : ""}
+          </div>` : ""}
+      </div>
       <div class="field"><label class="lbl">日期（收付實現日／公會轉付日）</label><input type="date" value="${state.f.date}" data-model="f.date"></div>
       <div class="field"><label class="lbl">類型</label><div class="seg">
         <button class="segbtn ${state.f.type==="expense"?"exp":""}" data-act="ftype" data-val="expense">支出</button>
@@ -1489,6 +1731,28 @@ function render(){
         <input type="number" inputmode="decimal" min="1" max="100" value="${state.settings.bookReviewRate}" data-model="s.bookReviewRate">
       </div>
       <button class="primary" style="width:100%" data-act="savesettings">儲存稅務設定</button>
+    </div>
+
+    <div class="card">
+      <div class="sumhead">🤖 AI 憑證辨識設定（Google Gemini）</div>
+      <div class="banner info" style="margin-bottom:10px">
+        API Key 只會存在您個人登入的 Firebase 帳號內，不會公開在網站程式碼中；設定一次，手機與電腦皆可拍照辨識。<br>
+        前往 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#1e40af;font-weight:700">Google AI Studio</a> 登入 Google → 點選 <b>Create API key</b> → 複製貼上即可免費使用。
+      </div>
+      <div class="field"><label class="lbl">Gemini API Key</label>
+        <input type="password" value="${esc(state.settings.geminiApiKey||"")}" placeholder="貼上 AIza 開頭的 API Key" data-model="s.geminiApiKey" autocomplete="off">
+      </div>
+      <div class="field"><label class="lbl">辨識模型</label>
+        <select data-model="s.geminiModel">
+          <option value="gemini-2.5-flash"${(state.settings.geminiModel||"gemini-2.5-flash")==="gemini-2.5-flash"?" selected":""}>gemini-2.5-flash（推薦・精準快速）</option>
+          <option value="gemini-2.5-flash-lite"${state.settings.geminiModel==="gemini-2.5-flash-lite"?" selected":""}>gemini-2.5-flash-lite（最省額度）</option>
+          <option value="gemini-2.0-flash"${state.settings.geminiModel==="gemini-2.0-flash"?" selected":""}>gemini-2.0-flash（穩定備用）</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="primary" data-act="savesettings">儲存 AI 設定</button>
+        <button class="ghost" data-act="testgemini">測試連線</button>
+      </div>
     </div>
 
     <div class="card">
