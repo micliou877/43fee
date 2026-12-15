@@ -102,6 +102,14 @@
   .ai-preview{display:flex;gap:10px;align-items:center;margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;}
   .ai-preview img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);flex-shrink:0;}
   .ai-preview .ai-msg{font-size:12px;line-height:1.55;color:var(--text);flex:1;}
+  .batch-list{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
+  .batch-item{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;}
+  .batch-item.saved{opacity:.55;background:#f7f6f1;}
+  .batch-top{display:flex;gap:10px;align-items:flex-start;}
+  .batch-top img{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);flex-shrink:0;}
+  .batch-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;}
+  .batch-grid input,.batch-grid select{padding:6px 8px;font-size:13px;border-radius:8px;}
+  .batch-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;}
   footer{margin-top:22px;font-size:12px;color:var(--hint);text-align:center;line-height:1.7;}
   .login{max-width:380px;margin:80px auto;text-align:center;padding:0 20px;}
   .login h1{font-size:22px;margin-bottom:8px;}
@@ -300,6 +308,7 @@ let state = {
   backupInfo:null,
   rawDocBytes:0,
   ai:{busy:false, previewUrl:"", status:"", error:"", tip:""},
+  batch:[], // 多張圖片批次辨識佇列
 };
 let app, auth, db, unsub=null, saving=false;
 
@@ -856,26 +865,12 @@ function parseAiReceiptResponse(rawText){
   };
 }
 
-async function scanReceiptWithAI(file){
+async function callGeminiForReceipt(img){
   const apiKey = (state.settings.geminiApiKey || "").trim();
-  if(!apiKey){
-    if(confirm("尚未設定 Gemini API Key，要前往「設定/備份」貼上免費的 Google AI Studio API Key 嗎？")){
-      state.tab = "settings"; render();
-    }
-    return;
-  }
   const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
-  state.ai = {busy:true, previewUrl:"", status:"壓縮圖片並上傳 AI 辨識中…", error:"", tip:""};
-  render();
-
-  try{
-    const img = await compressImageToBase64(file);
-    state.ai.previewUrl = img.dataUrl;
-    render();
-
-    const expNames = state.categories.filter(c=>c.type==="expense").map(c=>c.name);
-    const incNames = state.categories.filter(c=>c.type==="income").map(c=>c.name);
-    const prompt = `你是台灣建築師事務所的專業稅務會計助理。請辨識這張收據、統一發票、高鐵/台鐵車票、加油單、帳單、或扣繳憑單/公會轉付單，並只回傳一個 JSON 物件（不要任何額外說明文字）。
+  const expNames = state.categories.filter(c=>c.type==="expense").map(c=>c.name);
+  const incNames = state.categories.filter(c=>c.type==="income").map(c=>c.name);
+  const prompt = `你是台灣建築師事務所的專業稅務會計助理。請辨識這張收據、統一發票、高鐵/台鐵車票、加油單、帳單、或扣繳憑單/公會轉付單，並只回傳一個 JSON 物件（不要任何額外說明文字）。
 
 可選支出科目：${JSON.stringify(expNames)}
 可選收入科目：${JSON.stringify(incNames)}
@@ -899,36 +894,53 @@ async function scanReceiptWithAI(file){
   "aiTip": "若有報稅注意事項（如未打事務所統編、疑似個人消費、單筆超過8萬元需列財產目錄等）寫一句簡短中文提醒，沒有則空字串"
 }`;
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: img.mimeType, data: img.base64 } }
-          ]
-        }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
-      })
-    });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: img.mimeType, data: img.base64 } }
+        ]
+      }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+    })
+  });
+  const data = await res.json();
+  if(!res.ok){
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if(!rawText) throw new Error("AI 未回傳辨識結果，請確認圖片清晰後重試");
 
-    const data = await res.json();
-    if(!res.ok){
-      const msg = data?.error?.message || `HTTP ${res.status}`;
-      throw new Error(msg);
+  const parsed = parseAiReceiptResponse(rawText);
+  const pool = state.categories.filter(c=>c.type===parsed.type);
+  const matchedCat = pool.find(c=>c.name===parsed.categoryName)
+    || pool.find(c=>parsed.categoryName && (c.name.includes(parsed.categoryName) || parsed.categoryName.includes(c.name)))
+    || pool[0];
+  return { parsed, matchedCat };
+}
+
+async function scanReceiptWithAI(file){
+  const apiKey = (state.settings.geminiApiKey || "").trim();
+  if(!apiKey){
+    if(confirm("尚未設定 Gemini API Key，要前往「設定/備份」貼上免費的 Google AI Studio API Key 嗎？")){
+      state.tab = "settings"; render();
     }
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if(!rawText) throw new Error("AI 未回傳辨識結果，請確認圖片清晰後重試");
+    return;
+  }
+  state.ai = {busy:true, previewUrl:"", status:"壓縮圖片並上傳 AI 辨識中…", error:"", tip:""};
+  render();
 
-    const parsed = parseAiReceiptResponse(rawText);
+  try{
+    const img = await compressImageToBase64(file);
+    state.ai.previewUrl = img.dataUrl;
+    render();
 
-    // 對應到現有科目 ID
-    const pool = state.categories.filter(c=>c.type===parsed.type);
-    let matchedCat = pool.find(c=>c.name===parsed.categoryName)
-      || pool.find(c=>parsed.categoryName && (c.name.includes(parsed.categoryName) || parsed.categoryName.includes(c.name)))
-      || pool[0];
+    const { parsed, matchedCat } = await callGeminiForReceipt(img);
 
     state.f = {
       ...state.f,
@@ -968,6 +980,186 @@ async function scanReceiptWithAI(file){
     };
     render();
   }
+}
+
+async function scanBatchReceiptsWithAI(fileList){
+  const files = Array.from(fileList || []);
+  if(!files.length) return;
+  if(files.length === 1){
+    await scanReceiptWithAI(files[0]);
+    return;
+  }
+  const apiKey = (state.settings.geminiApiKey || "").trim();
+  if(!apiKey){
+    if(confirm("尚未設定 Gemini API Key，要前往「設定/備份」貼上免費的 Google AI Studio API Key 嗎？")){
+      state.tab = "settings"; render();
+    }
+    return;
+  }
+  state.ai = {busy:true, previewUrl:"", status:`準備批次辨識 ${files.length} 張憑證…`, error:"", tip:""};
+  const newItems = files.map((f, idx)=>({
+    id: "b" + Date.now() + "_" + idx,
+    fileName: f.name || `圖片 ${idx+1}`,
+    file: f,
+    img: null,
+    status: "pending",
+    error: "",
+    data: null,
+  }));
+  state.batch = [...state.batch.filter(x=>x.status!=="saved"), ...newItems];
+  render();
+
+  let okCount = 0, failCount = 0;
+  for(let i = 0; i < newItems.length; i++){
+    const item = newItems[i];
+    item.status = "scanning";
+    state.ai.status = `正在辨識第 ${i+1} / ${newItems.length} 張（${item.fileName}）…`;
+    render();
+    try{
+      if(!item.img) item.img = await compressImageToBase64(item.file);
+      const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
+      item.data = {
+        date: parsed.date,
+        type: parsed.type,
+        catId: matchedCat ? matchedCat.id : (state.categories.find(c=>c.type===parsed.type)?.id || ""),
+        amount: parsed.amount,
+        withholding: parsed.withholding,
+        note: parsed.note,
+        ratio: parsed.ratio,
+        travelSub: parsed.travelSub,
+        travelDays: parsed.travelDays,
+        voucherNo: parsed.voucherNo,
+        counterparty: parsed.counterparty,
+        payMethod: parsed.payMethod,
+        project: parsed.project,
+        aiTip: parsed.aiTip,
+      };
+      item.status = "done";
+      okCount++;
+    }catch(e){
+      item.status = "error";
+      item.error = e.message;
+      failCount++;
+    }
+    render();
+    if(i < newItems.length - 1){
+      await new Promise(r=>setTimeout(r, 350));
+    }
+  }
+  state.ai = {
+    busy: false, previewUrl:"",
+    status: `✅ 批次辨識完成：成功 ${okCount} 張${failCount?`，失敗 ${failCount} 張（可按重試）`:""}。核對無誤後可點「全部確認入帳」。`,
+    error: "", tip: ""
+  };
+  render();
+}
+
+async function retryBatchItem(id){
+  const item = state.batch.find(x=>x.id===id);
+  if(!item) return;
+  item.status = "scanning"; item.error = "";
+  render();
+  try{
+    if(!item.img && item.file) item.img = await compressImageToBase64(item.file);
+    const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
+    item.data = {
+      date: parsed.date, type: parsed.type,
+      catId: matchedCat ? matchedCat.id : (state.categories.find(c=>c.type===parsed.type)?.id || ""),
+      amount: parsed.amount, withholding: parsed.withholding, note: parsed.note,
+      ratio: parsed.ratio, travelSub: parsed.travelSub, travelDays: parsed.travelDays,
+      voucherNo: parsed.voucherNo, counterparty: parsed.counterparty, payMethod: parsed.payMethod,
+      project: parsed.project, aiTip: parsed.aiTip,
+    };
+    item.status = "done";
+  }catch(e){
+    item.status = "error"; item.error = e.message;
+  }
+  render();
+}
+
+function batchItemToRecord(item){
+  const d = item.data;
+  const amt = parseFloat(d.amount);
+  if(!d.date || !d.catId || isNaN(amt) || amt<=0) return null;
+  const c = catObj(d.catId);
+  const code = inferTaxCode(c);
+  const rec = {
+    id: "r"+Date.now()+Math.random().toString(36).slice(2,6),
+    date: d.date, type: d.type, catId: d.catId, amount: amt,
+    note: (d.note||"").trim(),
+    ratio: d.type==="expense" ? Math.min(100, Math.max(0, Number(d.ratio)||100)) : 100,
+    withholding: d.type==="income" ? Math.max(0, Number(d.withholding)||0) : 0,
+    passThrough: false,
+    voucherNo: (d.voucherNo||"").trim(),
+    counterparty: (d.counterparty||"").trim(),
+    payMethod: d.payMethod || "",
+    project: (d.project||"").trim(),
+  };
+  if(d.type==="expense" && code==="04"){
+    rec.travelSub = d.travelSub || "transport_lodging";
+    rec.travelDays = Math.max(1, parseInt(d.travelDays,10)||1);
+  }
+  return rec;
+}
+
+function saveSingleBatchItem(id){
+  const item = state.batch.find(x=>x.id===id);
+  if(!item || item.status!=="done") return;
+  const rec = batchItemToRecord(item);
+  if(!rec){ alert("請確認日期、科目與金額（須大於 0）"); return; }
+  state.records = [...state.records, rec].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+  item.status = "saved";
+  save(); render();
+}
+
+function saveAllBatchItems(){
+  const ready = state.batch.filter(x=>x.status==="done");
+  if(!ready.length){ alert("沒有待入帳的項目"); return; }
+  const recs = [];
+  for(const item of ready){
+    const rec = batchItemToRecord(item);
+    if(!rec){ alert(`「${item.fileName}」缺少正確金額或科目，請先修正或移除`); return; }
+    recs.push({item, rec});
+  }
+  for(const {item, rec} of recs){
+    state.records.push(rec);
+    item.status = "saved";
+  }
+  state.records.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+  save();
+  alert(`✅ 已成功入帳 ${recs.length} 筆記錄並同步至雲端！`);
+  state.batch = state.batch.filter(x=>x.status!=="saved");
+  if(!state.batch.length) state.tab = "list";
+  render();
+}
+
+function loadBatchItemToForm(id){
+  const item = state.batch.find(x=>x.id===id);
+  if(!item || !item.data) return;
+  const d = item.data;
+  state.editingId = null;
+  state.f = {
+    date: d.date, type: d.type, cat: d.catId,
+    amount: d.amount > 0 ? String(d.amount) : "",
+    withholding: d.withholding > 0 ? String(d.withholding) : "",
+    note: d.note || "",
+    ratio: String(d.ratio ?? 100),
+    travelSub: d.travelSub || "transport_lodging",
+    travelDays: String(d.travelDays || 1),
+    passThrough: false,
+    voucherNo: d.voucherNo || "",
+    counterparty: d.counterparty || "",
+    payMethod: d.payMethod || "",
+    project: d.project || "",
+  };
+  state.showExtra = !!(d.voucherNo || d.counterparty || d.payMethod || d.project);
+  state.ai = {
+    busy:false, previewUrl: item.img?.dataUrl || "",
+    status: `已帶入「${item.fileName}」至下方表單，修改後按「新增記錄」即可。`,
+    error:"", tip: d.aiTip || ""
+  };
+  state.batch = state.batch.filter(x=>x.id!==id);
+  render();
 }
 
 async function testGeminiKey(){
@@ -1216,6 +1408,12 @@ el.addEventListener("click", e=>{
   else if(a==="scanGallery"){ document.getElementById("aiGalleryInput")?.click(); }
   else if(a==="clearai"){ state.ai={busy:false,previewUrl:"",status:"",error:"",tip:""}; render(); }
   else if(a==="testgemini") testGeminiKey();
+  else if(a==="batchSaveAll") saveAllBatchItems();
+  else if(a==="batchClear"){ state.batch=[]; state.ai={busy:false,previewUrl:"",status:"",error:"",tip:""}; render(); }
+  else if(a==="batchSaveOne") saveSingleBatchItem(v);
+  else if(a==="batchToForm") loadBatchItemToForm(v);
+  else if(a==="batchRetry") retryBatchItem(v);
+  else if(a==="batchDel"){ state.batch=state.batch.filter(x=>x.id!==v); render(); }
 });
 
 el.addEventListener("change", e=>{
@@ -1224,8 +1422,13 @@ el.addEventListener("change", e=>{
     e.target.value="";
     return;
   }
-  if((e.target.id==="aiCameraInput" || e.target.id==="aiGalleryInput") && e.target.files?.[0]){
+  if(e.target.id==="aiCameraInput" && e.target.files?.[0]){
     scanReceiptWithAI(e.target.files[0]);
+    e.target.value="";
+    return;
+  }
+  if(e.target.id==="aiGalleryInput" && e.target.files?.length){
+    scanBatchReceiptsWithAI(e.target.files);
     e.target.value="";
     return;
   }
@@ -1245,6 +1448,18 @@ el.addEventListener("change", e=>{
   else if(path==="newCat.taxCode"){ state.newCat.taxCode=val; }
   else if(path==="s.orgType"){ state.settings.orgType=val; render(); }
   else if(path==="s.geminiModel"){ state.settings.geminiModel=val; }
+  else if(path.startsWith("batch.")){
+    const [, bid, field] = path.split(".");
+    const item = state.batch.find(x=>x.id===bid);
+    if(item && item.data){
+      item.data[field] = val;
+      if(field==="type"){
+        const firstCat = state.categories.find(c=>c.type===val);
+        item.data.catId = firstCat ? firstCat.id : "";
+        render();
+      }
+    }
+  }
 });
 
 el.addEventListener("input", e=>{
@@ -1285,6 +1500,13 @@ el.addEventListener("input", e=>{
   else if(path==="s.bookReviewRate") state.settings.bookReviewRate = parseFloat(val)||20;
   else if(path==="s.staffCount") state.settings.staffCount = Math.max(0, parseInt(val,10)||0);
   else if(path==="s.geminiApiKey") state.settings.geminiApiKey = val.trim();
+  else if(path.startsWith("batch.")){
+    const [, bid, field] = path.split(".");
+    const item = state.batch.find(x=>x.id===bid);
+    if(item && item.data){
+      item.data[field] = field==="amount" ? (parseFloat(val)||0) : val;
+    }
+  }
   else if(path.startsWith("s.pension.")){
     const yr = path.split(".")[2];
     if(!state.settings.voluntaryPension) state.settings.voluntaryPension={};
@@ -1342,10 +1564,10 @@ function render(){
         </div>
         <div class="ai-btns">
           <button class="ai-btn" data-act="scanCamera"${state.ai.busy?" disabled":""}>📷 拍照辨識</button>
-          <button class="ai-btn" data-act="scanGallery"${state.ai.busy?" disabled":""}>🖼 選取圖片</button>
+          <button class="ai-btn" data-act="scanGallery"${state.ai.busy?" disabled":""}>🖼 選取圖片（可多選）</button>
         </div>
         <input type="file" id="aiCameraInput" accept="image/*" capture="environment" style="display:none">
-        <input type="file" id="aiGalleryInput" accept="image/*" style="display:none">
+        <input type="file" id="aiGalleryInput" accept="image/*" multiple style="display:none">
         ${(state.ai.busy || state.ai.status || state.ai.error) ? `
           <div class="ai-preview">
             ${state.ai.previewUrl ? `<img src="${state.ai.previewUrl}" alt="憑證預覽">` : ""}
@@ -1357,6 +1579,62 @@ function render(){
             </div>
             ${!state.ai.busy ? `<button class="mini" data-act="clearai">✕</button>` : ""}
           </div>` : ""}
+        ${state.batch.length ? (()=>{
+          const ready = state.batch.filter(x=>x.status==="done");
+          const readySum = ready.reduce((s,x)=>s+(Number(x.data?.amount)||0), 0);
+          return `<div class="batch-list">
+            ${state.batch.map(item=>{
+              const d = item.data;
+              const bCats = d ? state.categories.filter(c=>c.type===d.type) : [];
+              return `<div class="batch-item ${item.status==="saved"?"saved":""}">
+                <div class="batch-top">
+                  ${item.img?.dataUrl ? `<img src="${item.img.dataUrl}" alt="">` : ""}
+                  <div style="flex:1;min-width:0">
+                    <div style="font-size:12.5px;font-weight:600;display:flex;justify-content:space-between;gap:6px">
+                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.fileName)}</span>
+                      ${item.status==="pending"?`<span class="tag">排隊中</span>`:""}
+                      ${item.status==="scanning"?`<span class="tag info">⏳ 辨識中</span>`:""}
+                      ${item.status==="done"?`<span class="tag inc">待確認</span>`:""}
+                      ${item.status==="saved"?`<span class="tag">✔ 已入帳</span>`:""}
+                      ${item.status==="error"?`<span class="tag exp">失敗</span>`:""}
+                    </div>
+                    ${item.status==="error"?`<div style="font-size:12px;color:var(--exp);margin-top:4px">${esc(item.error)}</div>`:""}
+                    ${d ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px">
+                      ${[d.voucherNo, d.counterparty, d.payMethod, d.withholding>0?`扣繳${fmt(d.withholding)}`:""].filter(Boolean).map(esc).join(" · ")}
+                    </div>` : ""}
+                    ${d?.aiTip ? `<div style="font-size:11.5px;color:#92400e;margin-top:3px">💡 ${esc(d.aiTip)}</div>` : ""}
+                  </div>
+                </div>
+                ${d && item.status==="done" ? `
+                <div class="batch-grid">
+                  <input type="date" value="${d.date}" data-model="batch.${item.id}.date">
+                  <input type="number" inputmode="decimal" value="${d.amount||""}" placeholder="金額" data-model="batch.${item.id}.amount">
+                  <select data-model="batch.${item.id}.catId">
+                    ${bCats.map(c=>`<option value="${c.id}"${d.catId===c.id?" selected":""}>${esc(c.name)}</option>`).join("")}
+                  </select>
+                  <input type="text" value="${esc(d.note)}" placeholder="摘要" data-model="batch.${item.id}.note">
+                </div>
+                <div class="batch-bar">
+                  <span style="font-size:11.5px;color:var(--muted)">${d.type==="income"?"收入":"支出"}</span>
+                  <div class="actions" style="margin-left:0">
+                    <button class="mini hi" data-act="batchSaveOne" data-val="${item.id}">存入</button>
+                    <button class="mini" data-act="batchToForm" data-val="${item.id}">詳編</button>
+                    <button class="mini del" data-act="batchDel" data-val="${item.id}">刪</button>
+                  </div>
+                </div>` : ""}
+                ${item.status==="error" ? `
+                <div class="batch-bar" style="justify-content:flex-end">
+                  <button class="mini hi" data-act="batchRetry" data-val="${item.id}">重試</button>
+                  <button class="mini del" data-act="batchDel" data-val="${item.id}">移除</button>
+                </div>` : ""}
+              </div>`;
+            }).join("")}
+            <div class="batch-bar">
+              ${ready.length ? `<button class="primary" style="padding:10px 12px;font-size:13.5px" data-act="batchSaveAll" ${state.ai.busy?"disabled":""}>✅ 全部確認入帳（${ready.length} 筆 · ${fmt(readySum)} 元）</button>` : ""}
+              <button class="ghost" style="padding:10px 12px;font-size:13px" data-act="batchClear" ${state.ai.busy?"disabled":""}>清空佇列</button>
+            </div>
+          </div>`;
+        })() : ""}
       </div>
       <div class="field"><label class="lbl">日期（收付實現日／公會轉付日）</label><input type="date" value="${state.f.date}" data-model="f.date"></div>
       <div class="field"><label class="lbl">類型</label><div class="seg">
