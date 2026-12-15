@@ -509,8 +509,8 @@ function totalDepreciationForYear(targetMinguoYear){
 }
 
 // ===== 完整單年度國稅局「損益計算表」與限額試算 =====
-function computeAnnualTaxReport(targetYear){
-  const list = filtered(String(targetYear), "all");
+function computeAnnualTaxReport(targetYear, listOverride){
+  const list = listOverride || filtered(String(targetYear), "all");
   const t = totals(list);
   const s = state.settings;
   const activeMonths = Math.max(1, new Set(list.filter(r=>!r.passThrough).map(r=>monthKey(r.date))).size);
@@ -549,7 +549,9 @@ function computeAnnualTaxReport(targetYear){
   }
 
   // 加入財產目錄折舊至 (17)
-  const dep = totalDepreciationForYear(targetYear);
+  const dep = (typeof targetYear === "number" && !isNaN(targetYear))
+    ? totalDepreciationForYear(targetYear)
+    : years().reduce((acc, y)=>{ const d=totalDepreciationForYear(y); acc.book+=d.book; acc.adj+=d.adj; return acc; }, {book:0, adj:0});
   pnl["17"].book += dep.book;
   pnl["17"].afterRatio += dep.adj;
 
@@ -631,6 +633,8 @@ function computeAnnualTaxReport(targetYear){
   // 書審純益率比較 (不可由高調低，只能由低調高)
   const rate = Number(s.bookReviewRate) || 20;
   const bookReviewIncome = Math.round(t.inc * rate / 100);
+  const targetExpForRate = Math.max(0, t.inc - bookReviewIncome);
+  const canAddExpForRate = Math.max(0, targetExpForRate - totalAdjExp);
   const needReduceExpForBookReview = Math.max(0, bookReviewIncome - adjNet);
 
   // 獨資 6% 自願提繳退休金 (業務收入減項)
@@ -661,7 +665,7 @@ function computeAnnualTaxReport(targetYear){
     year: targetYear, list, t, pnl, activeMonths, dep,
     totalBookExp, totalAdjExp, totalOver,
     bookNet, adjNet, bookMargin, adjMargin,
-    rate, bookReviewIncome, needReduceExpForBookReview,
+    rate, bookReviewIncome, targetExpForRate, canAddExpForRate, needReduceExpForBookReview,
     pensionInput, pensionCap, pensionAllowed,
     travelMealSelfBook, travelMealSelfDays, travelMealStaffBook, travelMealStaffDays, travelTransportBook,
     charityDonationBook, govDonationBook, charityCap,
@@ -1368,7 +1372,14 @@ el.addEventListener("click", e=>{
   const a=t.dataset.act, v=t.dataset.val;
   if(a==="login") login();
   else if(a==="logout") logout();
-  else if(a==="tab"){ state.tab=v; render(); }
+  else if(a==="tab"){
+    state.tab=v;
+    if(v==="summary" && state.filterYear==="all"){
+      const ys = years();
+      if(ys.length){ state.filterYear = String(ys[0]); state.filterMonth = "all"; }
+    }
+    render();
+  }
   else if(a==="ftype"){
     state.f.type=v;
     const cs=state.categories.filter(c=>c.type===v);
@@ -1777,45 +1788,55 @@ function render(){
   else if(state.tab==="summary"){
     const cs = catSummary();
     const singleYear = state.filterYear !== "all" && state.filterMonth === "all";
-    let taxSection = "";
+    const rep = singleYear
+      ? computeAnnualTaxReport(+state.filterYear)
+      : computeAnnualTaxReport(state.filterYear==="all" ? "all" : +state.filterYear, filtered());
+    const scopeLabel = singleYear
+      ? `民國 ${rep.year} 年`
+      : (state.filterYear==="all" ? "全部年度" : `民國 ${state.filterYear} 年 ${+state.filterMonth} 月`);
+    const scopeNote = !singleYear ? `<div class="banner warn">
+      <b>📌 目前顯示「${scopeLabel}」即時試算</b>（正式報稅請切換為單一完整年度）：<br>
+      ${yrList.length ? yrList.map(y=>`<button class="pillbtn${+state.filterYear===y&&state.filterMonth==="all"?" active":""}" data-act="pickyear" data-val="${y}">民國 ${y} 年</button>`).join("") : ""}
+    </div>` : "";
 
-    if(!singleYear){
-      taxSection = `<div class="banner warn">
-        <b>📌 報稅上限、損益計算表與書審純益率須以「單一完整年度」計算</b><br>
-        請點選下方年度（且月份選「全部月份」）檢視該年度完整設帳書審試算：<br>
-        ${yrList.length ? yrList.map(y=>`<button class="pillbtn" data-act="pickyear" data-val="${y}">民國 ${y} 年</button>`).join("") : "（尚無年度資料）"}
-      </div>`;
-    } else {
-      const rep = computeAnnualTaxReport(+state.filterYear);
-      const isAboveStd = rep.adjMargin !== null && rep.adjMargin >= rep.rate;
-      const pensionVal = rep.pensionInput || "";
+    const isAboveStd = rep.adjMargin !== null && rep.adjMargin >= rep.rate;
+    const marginDiff = rep.adjMargin !== null ? (rep.adjMargin - rep.rate) : null;
+    const pensionVal = rep.pensionInput || "";
 
-      // 書審純益率比較卡片 (已完全修正：不可由高調低，只能由低調高)
-      const marginCard = rep.t.inc <= 0 ? `<div class="card"><div class="sumhead">書審純益率比較（民國 ${rep.year} 年）</div><div class="empty">本年度尚無業務收入記錄</div></div>` : `
-      <div class="card">
+    // 1. 純益率與目標差距卡片 (總是顯示，清楚列出目前純益率、設定純益率、目標費用與差距)
+    const marginCard = rep.t.inc <= 0
+      ? `<div class="card"><div class="sumhead">${scopeLabel} · 純益率與書審試算</div><div class="empty">此範圍尚無業務收入記錄，無法計算純益率（目前支出 ${fmt(rep.totalBookExp)} 元）</div></div>`
+      : `<div class="card">
         <div class="sumhead">
-          <span>民國 ${rep.year} 年 · 書審純益率比較</span>
-          <span class="tag info">書審標準 ${rep.rate}%</span>
+          <span>${scopeLabel} · 純益率與目標試算</span>
+          <span class="tag info">設定書審率 ${rep.rate}%</span>
         </div>
         <div class="statrow">
-          <div class="stat"><div class="l">自調後純益率</div><div class="v" style="color:${isAboveStd?"var(--inc)":"var(--exp)"}">${rep.adjMargin.toFixed(1)}%</div></div>
-          <div class="stat"><div class="l">書審標準</div><div class="v">${rep.rate}%</div></div>
-          <div class="stat"><div class="l">帳載純益率</div><div class="v">${rep.bookMargin.toFixed(1)}%</div></div>
+          <div class="stat"><div class="l">目前純益率(自調)</div><div class="v" style="color:${isAboveStd?"var(--inc)":"var(--exp)"}">${rep.adjMargin.toFixed(1)}%</div><div class="l" style="margin-top:2px;margin-bottom:0">帳載 ${rep.bookMargin.toFixed(1)}%</div></div>
+          <div class="stat"><div class="l">設定目標純益率</div><div class="v">${rep.rate}%</div><div class="l" style="margin-top:2px;margin-bottom:0">費用率 ${(100-rep.rate).toFixed(0)}%</div></div>
+          <div class="stat"><div class="l">與目標差距</div><div class="v" style="color:${isAboveStd?"var(--inc)":"var(--exp)"}">${marginDiff>=0?"+":""}${marginDiff.toFixed(1)}%</div><div class="l" style="margin-top:2px;margin-bottom:0">${isAboveStd?"高於標準":"低於標準"}</div></div>
+        </div>
+        <div class="statrow" style="margin-bottom:10px">
+          <div class="stat"><div class="l">達 ${rep.rate}% 目標所得</div><div class="v">${fmt(rep.bookReviewIncome)}</div></div>
+          <div class="stat"><div class="l">達 ${rep.rate}% 目標費用</div><div class="v">${fmt(rep.targetExpForRate)}</div></div>
+          ${isAboveStd
+            ? `<div class="stat"><div class="l">距目標尚可列報費用</div><div class="v" style="color:var(--inc)">+${fmt(rep.canAddExpForRate)}</div></div>`
+            : `<div class="stat"><div class="l">採書審須調減費用</div><div class="v" style="color:var(--exp)">−${fmt(rep.needReduceExpForBookReview)}</div></div>`}
         </div>
         ${isAboveStd ? `
           <div class="banner ok" style="margin-bottom:10px">
-            <b>✅ 自調後純益率（${rep.adjMargin.toFixed(1)}%）已達書審標準（${rep.rate}%）</b><br>
-            依國稅局規定，書審<b>「不可以以多報少，只能以少報多」</b>，因此<b>不能</b>將純益率往下調成 ${rep.rate}% 少繳稅。<br>
-            請直接依自調後所得額 <b>${fmt(rep.adjNet)} 元</b>申報（已達門檻，原則上採書面審核核定，較不易被調帳）。
+            <b>✅ 目前純益率（${rep.adjMargin.toFixed(1)}%）高於設定標準（${rep.rate}%）</b><br>
+            • 若要讓實際純益率貼近 <b>${rep.rate}%</b>，總費用上限約 <b>${fmt(rep.targetExpForRate)} 元</b>，距離目前自調費用（${fmt(rep.totalAdjExp)} 元）尚有 <b>${fmt(rep.canAddExpForRate)} 元</b>之合法業務支出空間（須為實際執業必要支出並取具合法憑證）。<br>
+            • 報稅提醒：書審<b>「不可由高調低」</b>，若年底結算純益率仍高於 ${rep.rate}%，須依實際所得額 <b>${fmt(rep.adjNet)} 元</b>申報（已達門檻，原則採書面審核核定）。
           </div>
         ` : `
           <div class="banner info" style="margin-bottom:10px">
-            <b>⚖️ 自調後純益率（${rep.adjMargin.toFixed(1)}%）低於書審標準（${rep.rate}%），你有兩種申報選擇：</b><br>
-            • <b>方案 A【依書審純益率 ${rep.rate}% 申報】</b>：須於損益表「自行調整後金額」<b>調減費用 ${fmt(rep.needReduceExpForBookReview)} 元</b>，申報所得額 <b>${fmt(rep.bookReviewIncome)} 元</b>（多繳一點稅，換取原則上書面審核、降低查帳風險）。<br>
-            • <b>方案 B【依帳載數核實申報】</b>：申報所得額 <b>${fmt(rep.adjNet)} 元</b>（繳較少稅、虧損可盈虧互抵，但須確保帳簿憑證齊全以備國稅局調帳查核）。
+            <b>⚖️ 目前純益率（${rep.adjMargin.toFixed(1)}%）低於設定標準（${rep.rate}%），您有兩種申報選擇：</b><br>
+            • <b>方案 A【依書審純益率 ${rep.rate}% 申報】</b>：須於損益表「自行調整後金額」<b>調減費用 ${fmt(rep.needReduceExpForBookReview)} 元</b>，申報所得額 <b>${fmt(rep.bookReviewIncome)} 元</b>（原則採書面審核、降低查帳風險）。<br>
+            • <b>方案 B【依帳載數核實申報】</b>：申報所得額 <b>${fmt(rep.adjNet)} 元</b>（繳較少稅、虧損可盈虧互抵，但須確保憑證齊全以備查帳）。
           </div>
         `}
-        ${state.settings.orgType==="sole" ? `
+        ${singleYear && state.settings.orgType==="sole" ? `
         <div class="subpanel" style="margin-bottom:0">
           <div class="row" style="justify-content:space-between;flex-wrap:wrap">
             <div style="flex:1;min-width:180px">
@@ -1831,65 +1852,75 @@ function render(){
         </div>` : ""}
       </div>`;
 
-      // 有上限科目檢核
-      const capRows = [
-        {name:"交際費 (11)", label:rep.pnl["11"].capLabel, cap:rep.entCap, actual:rep.pnl["11"].afterRatio},
-        {name:"職工福利 (12)", label:rep.pnl["12"].capLabel, cap:rep.welCap, actual:rep.pnl["12"].afterRatio},
-        {name:"伙食費 (05)", label:rep.pnl["05"].capLabel, cap:rep.mealCap, actual:rep.pnl["05"].afterRatio},
-        {name:"公益慈善捐贈 (20)", label:"(收入−損費)÷1.1×10%", cap:rep.charityCap, actual:rep.charityDonationBook},
-      ];
-      if(rep.travelMealSelfDays>0 || rep.travelMealStaffDays>0 || rep.pnl["04"].book>0){
-        capRows.splice(1, 0, {
-          name:"旅費－膳雜費 (04)",
-          label:`本人${rep.travelMealSelfDays}日×700 + 職員${rep.travelMealStaffDays}日×600 (交通住宿${fmt(rep.travelTransportBook)}不計限額)`,
-          cap: rep.travelMealSelfDays*700 + rep.travelMealStaffDays*600,
-          actual: rep.travelMealSelfBook + rep.travelMealStaffBook
-        });
-      }
+    // 2. 法定限額科目檢核 (附目前佔收入% 與 是否超限標示)
+    const pctOfInc = amt => rep.t.inc > 0 ? `${(amt / rep.t.inc * 100).toFixed(1)}%` : "—";
+    const capRows = [
+      {name:"交際費 (11)", label:`上限 7% · 目前佔收入 ${pctOfInc(rep.pnl["11"].afterRatio)}`, cap:rep.entCap, actual:rep.pnl["11"].afterRatio},
+      {name:"職工福利 (12)", label:`上限 2% · 目前佔收入 ${pctOfInc(rep.pnl["12"].afterRatio)}`, cap:rep.welCap, actual:rep.pnl["12"].afterRatio},
+      {name:"伙食費 (05)", label:rep.pnl["05"].capLabel, cap:rep.mealCap, actual:rep.pnl["05"].afterRatio},
+      {name:"公益慈善捐贈 (20)", label:`(收入−損費)÷1.1×10% · 目前佔收入 ${pctOfInc(rep.charityDonationBook)}`, cap:rep.charityCap, actual:rep.charityDonationBook},
+    ];
+    if(rep.travelMealSelfDays>0 || rep.travelMealStaffDays>0 || rep.pnl["04"].book>0){
+      capRows.splice(1, 0, {
+        name:"旅費－膳雜費 (04)",
+        label:`本人${rep.travelMealSelfDays}日×700 + 職員${rep.travelMealStaffDays}日×600 (交通住宿${fmt(rep.travelTransportBook)}不計限額)`,
+        cap: rep.travelMealSelfDays*700 + rep.travelMealStaffDays*600,
+        actual: rep.travelMealSelfBook + rep.travelMealStaffBook
+      });
+    }
 
-      const limitCard = `<div class="card">
-        <div class="sumhead">法定限額科目檢核（民國 ${rep.year} 年）</div>
-        ${capRows.map(r=>{
-          const diff = r.cap - r.actual, over = diff < 0;
-          return `<div class="taxrow">
-            <div class="tname">${esc(r.name)}<span class="tag">${esc(r.label)}</span></div>
-            <div class="statrow" style="margin-top:7px;margin-bottom:0">
-              <div class="stat"><div class="l">上限</div><div class="v">${fmt(r.cap)}</div></div>
-              <div class="stat"><div class="l">目前(認列後)</div><div class="v">${fmt(r.actual)}</div></div>
-              <div class="stat"><div class="l">${over?"超限剔除":"尚有額度"}</div><div class="v" style="color:${over?"var(--exp)":"var(--inc)"}">${over?"−":""}${fmt(Math.abs(diff))}</div></div>
-            </div>
-          </div>`;
-        }).join("")}
-      </div>`;
+    const limitCard = `<div class="card">
+      <div class="sumhead">法定限額科目檢核（${scopeLabel}）</div>
+      ${capRows.map(r=>{
+        const diff = r.cap - r.actual, over = diff < 0;
+        const badge = over
+          ? `<span class="tag exp">❌ 超出限額</span>`
+          : (r.actual > 0 ? `<span class="tag inc">✅ 未超限</span>` : `<span class="tag">尚無支出</span>`);
+        return `<div class="taxrow">
+          <div class="tname">${esc(r.name)} ${badge}<div style="font-size:11.5px;color:var(--muted);font-weight:400;margin-top:2px">${esc(r.label)}</div></div>
+          <div class="statrow" style="margin-top:7px;margin-bottom:0">
+            <div class="stat"><div class="l">法定上限</div><div class="v">${fmt(r.cap)}</div></div>
+            <div class="stat"><div class="l">目前(認列後)</div><div class="v">${fmt(r.actual)}</div></div>
+            <div class="stat"><div class="l">${over?"超限剔除":"尚有額度"}</div><div class="v" style="color:${over?"var(--exp)":"var(--inc)"}">${over?"−":""}${fmt(Math.abs(diff))}</div></div>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
 
-      // 國稅局損益計算表對照 (帳載 vs 自行調整後)
-      const activePnl = PNL_CODES.map(p=>rep.pnl[p.code]).filter(r=>r.book>0 || r.adj>0);
-      const pnlCard = `<div class="card">
-        <div class="sumhead">國稅局「損益計算表」對照（民國 ${rep.year} 年）</div>
-        <table class="pnl-table">
-          <thead><tr><th>項目</th><th>帳載金額</th><th>自行調整後</th></tr></thead>
-          <tbody>
-            <tr><td><b>1. 本年度收入總額</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td></tr>
-            ${activePnl.map(r=>`<tr>
-              <td>${esc(r.name)}${r.book!==r.adj?`<span class="tag warn">調減${fmt(r.book-r.adj)}</span>`:""}</td>
+    // 3. 國稅局損益計算表對照 (含每項佔收入% 與 超限狀態)
+    const activePnl = PNL_CODES.map(p=>rep.pnl[p.code]).filter(r=>r.book>0 || r.adj>0);
+    const pnlCard = `<div class="card">
+      <div class="sumhead">國稅局「損益計算表」與各項比例檢核</div>
+      <table class="pnl-table">
+        <thead><tr><th>項目</th><th>帳載</th><th>自調後</th><th>佔收入 / 檢核</th></tr></thead>
+        <tbody>
+          <tr><td><b>1. 收入總額</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td><td style="color:var(--inc)"><b>${fmt(rep.t.inc)}</b></td><td><b>100%</b></td></tr>
+          ${activePnl.map(r=>{
+            const pct = pctOfInc(r.adj);
+            let statusTag = `<span class="tag inc">正常</span>`;
+            if(r.over > 0) statusTag = `<span class="tag exp">超限 −${fmt(r.over)}</span>`;
+            else if(r.book > r.adj) statusTag = `<span class="tag warn">合用調減</span>`;
+            return `<tr>
+              <td>${esc(r.name)}</td>
               <td>${fmt(r.book)}</td>
               <td>${fmt(r.adj)}</td>
-            </tr>`).join("")}
-            <tr class="total"><td>2. 本年度費用總額</td><td style="color:var(--exp)">${fmt(rep.totalBookExp)}</td><td style="color:var(--exp)">${fmt(rep.totalAdjExp)}</td></tr>
-            <tr class="total"><td>3. 本年度所得總額</td><td>${fmt(rep.bookNet)}</td><td>${fmt(rep.adjNet)}</td></tr>
-          </tbody>
-        </table>
-        <div class="taxnote">※ 自行調整後金額已自動套用：家庭合用比例、財產目錄年度折舊（小客車上限250萬）、交際費/職工福利/伙食費/旅費膳雜費/捐贈法定限額。</div>
-      </div>`;
+              <td>${pct} ${statusTag}</td>
+            </tr>`;
+          }).join("")}
+          <tr class="total"><td>2. 費用總額</td><td style="color:var(--exp)">${fmt(rep.totalBookExp)}</td><td style="color:var(--exp)">${fmt(rep.totalAdjExp)}</td><td>${pctOfInc(rep.totalAdjExp)}</td></tr>
+          <tr class="total"><td>3. 所得總額</td><td>${fmt(rep.bookNet)}</td><td>${fmt(rep.adjNet)}</td><td><b>${rep.adjMargin!==null?rep.adjMargin.toFixed(1)+"%":"—"}</b></td></tr>
+        </tbody>
+      </table>
+      <div class="taxnote">※ 自調後金額已自動套用：家庭合用比例、財產目錄折舊（小客車限250萬）、交際費(7%)/職工福利(2%)/伙食費/旅費膳雜費/捐贈法定上限。</div>
+    </div>`;
 
-      // 風險檢核提醒
-      const warnCard = rep.warnings.length ? `<div class="card">
-        <div class="sumhead">建築師報稅檢核提醒</div>
-        ${rep.warnings.map(w=>`<div class="banner warn" style="margin-bottom:8px">${w}</div>`).join("")}
-      </div>` : "";
+    // 4. 風險檢核提醒
+    const warnCard = rep.warnings.length ? `<div class="card">
+      <div class="sumhead">建築師報稅檢核提醒</div>
+      ${rep.warnings.map(w=>`<div class="banner warn" style="margin-bottom:8px">${w}</div>`).join("")}
+    </div>` : "";
 
-      taxSection = marginCard + warnCard + pnlCard + limitCard;
-    }
+    const taxSection = scopeNote + marginCard + limitCard + pnlCard + warnCard;
 
     // 法規參考卡
     const taxRefCard = `<div class="card">
@@ -1912,11 +1943,11 @@ function render(){
         <button class="export sec" style="margin-bottom:0;flex:1" data-act="exportcsv">收入明細 CSV</button>
       </div>` +
       taxSection +
-      `<div class="card"><div class="sumhead">各科目彙總</div>
+      `<div class="card"><div class="sumhead">各科目彙總（含佔收入比例）</div>
       ${cs.length ? cs.map(c=>`<div class="sumrow">
         <span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span>${c.taxCode?`<span class="tag">(${c.taxCode})</span>`:""}</span>
-        <span style="color:${c.type==="income"?"var(--inc)":"var(--exp)"};font-variant-numeric:tabular-nums">
-          ${fmt(c.book)}${c.type==="expense" && c.book!==c.adj ? ` <span class="tag info">自調 ${fmt(c.adj)}</span>` : ""}
+        <span style="color:${c.type==="income"?"var(--inc)":"var(--exp)"};font-variant-numeric:tabular-nums;text-align:right">
+          ${fmt(c.book)}${c.type==="expense" && t.inc>0 ? ` <span class="tag">${(c.adj/t.inc*100).toFixed(1)}%</span>` : ""}${c.type==="expense" && c.book!==c.adj ? ` <span class="tag info">自調 ${fmt(c.adj)}</span>` : ""}
         </span>
       </div>`).join("") : `<div class="empty">沒有資料</div>`}
       </div>` +
