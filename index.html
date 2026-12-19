@@ -270,7 +270,27 @@ const DEFAULT_SETTINGS = {
   voluntaryPension: {},    // { "114": 50000 } 獨資 6% 自願提繳退休金 (業務收入減項)
   geminiApiKey: "",        // Google AI Studio Gemini API Key (僅存於個人雲端帳號)
   geminiModel: "gemini-3.5-flash-lite",
+  projects: [],            // 案件清單（記帳時新增的案名）
 };
+
+// 收入期別選項
+const PHASES = ["第一期","第二期","第三期","第四期","第五期","第六期","第一、二期","第三、四期","尾款","追加／變更設計","其他"];
+const NEW_PROJECT = "__new__";
+
+// 案件下拉清單：記帳時新增的案名＋舊紀錄裡出現過的案名，最近用過的排前面
+function projectList(){
+  const last = {};
+  for(const r of state.records){ const p=(r.project||"").trim(); if(p && (!last[p] || r.date>last[p])) last[p]=r.date; }
+  for(const p of (state.settings.projects||[])){ if(p && !last[p]) last[p]=""; }
+  return Object.keys(last).sort((a,b)=> last[a]===last[b] ? a.localeCompare(b,"zh-Hant") : (last[a]<last[b]?1:-1));
+}
+// 由案名產生表單欄位：既有案件直接選；沒看過的案名放進「新增案件」
+function projectFields(name){
+  const n=(name||"").trim();
+  if(!n) return {projectSel:"", project:"", phase:""};
+  return projectList().includes(n) ? {projectSel:n, project:"", phase:""} : {projectSel:NEW_PROJECT, project:n, phase:""};
+}
+function projectLabel(r){ return [r.project, r.phase].filter(Boolean).join(" "); }
 
 // ===== 工具函式 =====
 const toMinguo = iso => { const d=new Date(iso+"T00:00:00"); return `${d.getFullYear()-1911}/${d.getMonth()+1}/${d.getDate()}`; };
@@ -286,6 +306,8 @@ function blankForm(){
     date: todayISO(), type:"expense", cat:"", amount:"", note:"",
     ratio:"100", withholding:"", travelSub:"transport_lodging", travelDays:"1",
     passThrough:false, voucherNo:"", counterparty:"", payMethod:"", project:"",
+    phase:"",          // 收入期別（第一期、尾款…）
+    projectSel:"",     // 案件下拉目前選項：""、案名、或 NEW_PROJECT
     whMode:"none", // 收入代扣：none 沒扣稅 / auto10 輸入實收自動算 10% / manual 自己填
     net:""         // whMode=auto10 時：實際收到的金額
   };
@@ -375,7 +397,8 @@ function subscribe(uid){
       state.settings = {
         ...DEFAULT_SETTINGS,
         ...(d.settings || {}),
-        voluntaryPension: { ...(d.settings?.voluntaryPension || {}) }
+        voluntaryPension: { ...(d.settings?.voluntaryPension || {}) },
+        projects: [ ...(d.settings?.projects || []) ]
       };
       if(["gemini-2.5-flash","gemini-2.5-flash-lite","gemini-2.0-flash"].includes(state.settings.geminiModel)){
         state.settings.geminiModel = "gemini-3.5-flash-lite";
@@ -383,7 +406,7 @@ function subscribe(uid){
       state.lastUpdatedAt = d.updatedAt || 0;
     } else {
       state.records=[]; state.categories=DEFAULT_CATEGORIES; state.assets=[];
-      state.settings={...DEFAULT_SETTINGS, voluntaryPension:{}};
+      state.settings={...DEFAULT_SETTINGS, voluntaryPension:{}, projects:[]};
       state.rawDocBytes=0;
     }
     // 若尚未選擇篩選年度且有資料，彙總頁可讓使用者快速切換
@@ -469,7 +492,7 @@ function listFiltered(opts={}){
     if(!opts.ignoreCat && !matchCat(r, state.filterCat)) return false;
     if(state.filterProject!=="all" && (r.project||"")!==state.filterProject) return false;
     if(q){
-      const hay = [catName(r.catId), r.note, r.counterparty, r.project, r.voucherNo, r.payMethod, String(r.amount), toMinguo(r.date)]
+      const hay = [catName(r.catId), r.note, r.counterparty, r.project, r.phase, r.voucherNo, r.payMethod, String(r.amount), toMinguo(r.date)]
         .filter(Boolean).join(" ").toLowerCase();
       if(!hay.includes(q)) return false;
     }
@@ -745,6 +768,11 @@ function submitRecord(){
   const ratio = f.type==="expense" ? Math.min(100, Math.max(0, parseFloat(f.ratio)||0)) : 100;
   const withholding = f.type==="income" ? Math.max(0, parseFloat(f.withholding)||0) : 0;
   if(withholding >= amt){ alert("扣繳稅額不能大於或等於收入總額"); return; }
+  const project = (f.projectSel===NEW_PROJECT ? (f.project||"") : (f.projectSel||"")).trim();
+  if(f.projectSel===NEW_PROJECT && !project){ alert("請輸入新案件的案名，或改選既有案件"); return; }
+  if(project && !(state.settings.projects||[]).includes(project)){
+    state.settings.projects = [...(state.settings.projects||[]), project];
+  }
   const c = catObj(f.cat);
   const code = inferTaxCode(c);
 
@@ -761,7 +789,8 @@ function submitRecord(){
     voucherNo: (f.voucherNo||"").trim(),
     counterparty: (f.counterparty||"").trim(),
     payMethod: f.payMethod || "",
-    project: (f.project||"").trim(),
+    project,
+    phase: f.type==="income" ? (f.phase||"") : "",
   };
   if(f.type==="expense" && code==="04"){
     rec.travelSub = f.travelSub || "transport_lodging";
@@ -788,7 +817,7 @@ function startEdit(id){
     voucherNo: r.voucherNo || "",
     counterparty: r.counterparty || "",
     payMethod: r.payMethod || "",
-    project: r.project || "",
+    project: "", projectSel: r.project || "", phase: r.phase || "",
     whMode: "none", net: "",
   };
   const wh = Number(r.withholding)||0;
@@ -798,7 +827,7 @@ function startEdit(id){
     if(g && g.gross===r.amount){ state.f.whMode="auto10"; state.f.net=String(net); }
     else state.f.whMode="manual";
   }
-  state.showExtra = !!(r.voucherNo || r.counterparty || r.payMethod || r.project || r.passThrough);
+  state.showExtra = !!(r.voucherNo || r.counterparty || r.payMethod || r.passThrough);
   state.tab="entry"; render();
 }
 
@@ -1035,9 +1064,9 @@ async function scanReceiptWithAI(file){
       voucherNo: parsed.voucherNo,
       counterparty: parsed.counterparty,
       payMethod: parsed.payMethod,
-      project: parsed.project,
+      ...(parsed.project ? projectFields(parsed.project) : {}), // 辨識不到案號時保留已選的案件
     };
-    if(parsed.voucherNo || parsed.counterparty || parsed.payMethod || parsed.project){
+    if(parsed.voucherNo || parsed.counterparty || parsed.payMethod){
       state.showExtra = true;
     }
     state.ai = {
@@ -1230,9 +1259,9 @@ function loadBatchItemToForm(id){
     voucherNo: d.voucherNo || "",
     counterparty: d.counterparty || "",
     payMethod: d.payMethod || "",
-    project: d.project || "",
+    ...projectFields(d.project),
   };
-  state.showExtra = !!(d.voucherNo || d.counterparty || d.payMethod || d.project);
+  state.showExtra = !!(d.voucherNo || d.counterparty || d.payMethod);
   state.ai = {
     busy:false, previewUrl: item.img?.dataUrl || "",
     status: `已帶入「${item.fileName}」至下方表單，修改後按「新增記錄」即可。`,
@@ -1316,7 +1345,7 @@ function exportExcel(){
   const data = filtered();
   if(!data.length){ alert("目前篩選範圍內沒有資料可匯出"); return; }
   const sorted = [...data].sort((a,b)=>a.date<b.date?-1:1);
-  const rows = [["日期","類型","科目","損益表代碼","收入總額","扣繳稅額","支出(帳載)","業務比例%","支出(自調)","代收代付","憑證號碼","交易對象/委託人","付款方式","案號","摘要","年度累計淨額"]];
+  const rows = [["日期","類型","科目","損益表代碼","收入總額","扣繳稅額","支出(帳載)","業務比例%","支出(自調)","代收代付","憑證號碼","交易對象/委託人","付款方式","案件／期別","摘要","年度累計淨額"]];
   let curMonth=null, mInc=0, mExp=0, running=0, curYear=null, yInc=0, yExp=0;
   const flushMonth=()=>{ if(curMonth!==null) rows.push(["","",`▼ ${curMonth} 月小計`,"",mInc,"",mExp,"","","","","","","",`淨額 ${fmt(mInc-mExp)}`,""]); mInc=0;mExp=0; };
   const flushYear=()=>{ if(curYear!==null){ rows.push(["","",`═ 民國 ${curYear} 年總計`,"",yInc,"",yExp,"","","","","","","",`年度淨額 ${fmt(yInc-yExp)}`,""]); rows.push([]); } yInc=0;yExp=0; };
@@ -1346,7 +1375,7 @@ function exportExcel(){
       r.voucherNo || "",
       r.counterparty || "",
       r.payMethod || "",
-      r.project || "",
+      projectLabel(r),
       r.note || "",
       running
     ]);
@@ -1397,15 +1426,15 @@ function exportExcel(){
   }
 
   // Sheet 3: 建築師收入明細
-  const incRows = [["日期","收入來源/委託人","科目","收入金額(總額)","扣繳稅額","實收金額","案號/建照文號","備註"]];
+  const incRows = [["日期","收入來源/委託人","科目","收入金額(總額)","扣繳稅額","實收金額","案件","期別","備註"]];
   for(const r of sorted){
     if(r.type==="income" && !r.passThrough){
       const wh = recWithholding(r);
-      incRows.push([toMinguo(r.date), r.counterparty||"", catName(r.catId), r.amount, wh, r.amount-wh, r.project||"", r.note||""]);
+      incRows.push([toMinguo(r.date), r.counterparty||"", catName(r.catId), r.amount, wh, r.amount-wh, r.project||"", r.phase||"", r.note||""]);
     }
   }
   const ws3 = XLSX.utils.aoa_to_sheet(incRows);
-  ws3["!cols"]=[{wch:11},{wch:18},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14},{wch:22}];
+  ws3["!cols"]=[{wch:11},{wch:18},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14},{wch:10},{wch:22}];
   XLSX.utils.book_append_sheet(wb, ws3, "建築師收入明細");
 
   // Sheet 4: 財產目錄
@@ -1431,7 +1460,7 @@ function exportIncomeCSV(){
   const csvEsc = v => `"${String(v??"").replace(/"/g,'""')}"`;
   const lines = [["收入來源/委託人","收入金額","扣繳稅額","備註(日期/案號/摘要)"].map(csvEsc).join(",")];
   for(const r of data){
-    const note = [toMinguo(r.date), r.project, r.note].filter(Boolean).join(" ");
+    const note = [toMinguo(r.date), r.project, r.phase, r.note].filter(Boolean).join(" ");
     lines.push([r.counterparty||catName(r.catId), r.amount, recWithholding(r), note].map(csvEsc).join(","));
   }
   const blob = new Blob(["\uFEFF"+lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
@@ -1498,6 +1527,11 @@ el.addEventListener("click", e=>{
   else if(a==="addcat") addCat();
   else if(a==="addstdcats") addStandardArchCategories();
   else if(a==="delcat") delCat(v);
+  else if(a==="delproject"){
+    const n = state.records.filter(r=>(r.project||"")===v).length;
+    if(n){ alert(`「${v}」還有 ${n} 筆紀錄用到，請先把那些紀錄改成別的案件，才能從清單移除。`); return; }
+    state.settings.projects=(state.settings.projects||[]).filter(p=>p!==v); save(); render();
+  }
   else if(a==="submitasset") submitAsset();
   else if(a==="cancelasset"){ state.editingAssetId=null; state.af=blankAsset(); render(); }
   else if(a==="editasset") editAsset(v);
@@ -1543,6 +1577,8 @@ el.addEventListener("change", e=>{
   }
   const val=t.value;
   if(path==="f.cat"){ state.f.cat=val; render(); }
+  else if(path==="f.projectSel"){ state.f.projectSel=val; if(val!==NEW_PROJECT) state.f.project=""; render(); if(val===NEW_PROJECT) el.querySelector('[data-model="f.project"]')?.focus(); }
+  else if(path==="f.phase"){ state.f.phase=val; }
   else if(path==="f.travelSub"){ state.f.travelSub=val; render(); }
   else if(path==="f.payMethod"){ state.f.payMethod=val; }
   else if(path==="filterYear"){ state.filterYear=val; render(); }
@@ -1773,6 +1809,29 @@ function render(){
         ${cs.map(c=>`<option value="${c.id}"${state.f.cat===c.id?" selected":""}>${esc(c.name)}</option>`).join("")}
       </select></div>
 
+      ${(()=>{
+        const plist = projectList();
+        const sel = state.f.projectSel;
+        const keep = sel && sel!==NEW_PROJECT && !plist.includes(sel) ? [sel] : [];
+        const isInc = state.f.type==="income";
+        const projectField = `<div class="field"${isInc?' style="margin-bottom:0"':""}><label class="lbl">案件</label>
+          <select data-model="f.projectSel">
+            <option value=""${!sel?" selected":""}>${isInc?"（選擇案件）":"（不指定案件）"}</option>
+            ${[...keep, ...plist].map(p=>`<option value="${esc(p)}"${sel===p?" selected":""}>${esc(p)}</option>`).join("")}
+            <option value="${NEW_PROJECT}"${sel===NEW_PROJECT?" selected":""}>＋ 新增案件…</option>
+          </select></div>`;
+        const newField = sel===NEW_PROJECT ? `<div class="field"><label class="lbl">新案件案名</label>
+          <input type="text" value="${esc(state.f.project)}" placeholder="例：上林園2224" data-model="f.project"></div>` : "";
+        const phaseField = isInc ? `<div class="field" style="margin-bottom:0"><label class="lbl">第幾期</label>
+          <select data-model="f.phase">
+            <option value=""${!state.f.phase?" selected":""}>（不分期）</option>
+            ${(state.f.phase && !PHASES.includes(state.f.phase) ? [state.f.phase] : []).concat(PHASES).map(p=>`<option value="${esc(p)}"${state.f.phase===p?" selected":""}>${esc(p)}</option>`).join("")}
+          </select></div>` : "";
+        return isInc
+          ? `<div class="row2" style="margin-bottom:13px">${projectField}${phaseField}</div>${newField}`
+          : projectField + newField;
+      })()}
+
       ${state.f.type==="income" ? `
       <div class="field"><label class="lbl">業主有沒有代扣稅？</label><div class="seg">
         <button class="segbtn ${state.f.whMode==="none"?"on":""}" data-act="whmode" data-val="none">沒有扣稅</button>
@@ -1842,7 +1901,7 @@ function render(){
 
       <div class="field"><label class="lbl">摘要</label><input type="text" value="${esc(state.f.note)}" placeholder="例：GPT、板橋-台中監造、XX建案設計費" data-model="f.note"></div>
 
-      <button class="toggle-link" data-act="toggleextra">${state.showExtra?"▾ 收合":"▸ 展開"} 法定日記帳憑證與案號欄位（選填）</button>
+      <button class="toggle-link" data-act="toggleextra">${state.showExtra?"▾ 收合":"▸ 展開"} 憑證號碼、委託人等欄位（選填）</button>
       ${state.showExtra ? `
       <div class="subpanel">
         <div class="row2">
@@ -1858,10 +1917,7 @@ function render(){
             </select>
           </div>
         </div>
-        <div class="row2">
-          <div class="field"><label class="lbl">${state.f.type==="income"?"委託人名稱／統編":"交易對象／統編"}</label><input type="text" value="${esc(state.f.counterparty)}" placeholder="報稅收入明細表用" data-model="f.counterparty"></div>
-          <div class="field"><label class="lbl">案號／建照文號</label><input type="text" value="${esc(state.f.project)}" placeholder="複委託/設計報酬對照" data-model="f.project"></div>
-        </div>
+        <div class="field"><label class="lbl">${state.f.type==="income"?"委託人名稱／統編":"交易對象／統編"}</label><input type="text" value="${esc(state.f.counterparty)}" placeholder="報稅收入明細表用" data-model="f.counterparty"></div>
         <label style="font-size:13px;color:var(--muted);cursor:pointer">
           <input type="checkbox" data-model="f.passThrough"${state.f.passThrough?" checked":""}>
           屬「代收代付款」（不計入事務所損益，查核辦法§12）
@@ -1906,7 +1962,7 @@ function render(){
         ${taxOpts ? `<optgroup label="國稅局損益表項目">${taxOpts}</optgroup>` : ""}
       </select>
       ${projects.length ? `<select data-model="filterProject">
-        <option value="all"${state.filterProject==="all"?" selected":""}>全部案號</option>
+        <option value="all"${state.filterProject==="all"?" selected":""}>全部案件</option>
         ${projects.map(p=>`<option value="${esc(p)}"${state.filterProject===p?" selected":""}>${esc(p)}</option>`).join("")}
       </select>` : ""}
     </div>
@@ -1930,7 +1986,7 @@ function render(){
 
     const anyFilter = state.filterCat!=="all" || state.filterProject!=="all" || (state.filterQ||"").trim();
     const filterNote = anyFilter ? `<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <span>篩選：<b>${esc([state.filterCat!=="all"?filterCatLabel(state.filterCat):"", state.filterProject!=="all"?`案號 ${state.filterProject}`:"", (state.filterQ||"").trim()?`「${state.filterQ.trim()}」`:""].filter(Boolean).join(" ＋ "))}</b>
+      <span>篩選：<b>${esc([state.filterCat!=="all"?filterCatLabel(state.filterCat):"", state.filterProject!=="all"?`案件 ${state.filterProject}`:"", (state.filterQ||"").trim()?`「${state.filterQ.trim()}」`:""].filter(Boolean).join(" ＋ "))}</b>
       · 共 ${list.length} 筆</span>
       <button class="mini" data-act="clearfilters">清除篩選</button></div>` : "";
 
@@ -1952,7 +2008,7 @@ function render(){
           (r.type==="expense" && ratio<100) ? `<span class="tag info">認列${ratio}%</span>` : "",
           wh>0 ? `<span class="tag inc">扣繳${fmt(wh)}</span>` : "",
           r.voucherNo ? `<span class="tag">${esc(r.voucherNo)}</span>` : "",
-          r.project ? `<span class="tag">${esc(r.project)}</span>` : "",
+          r.project||r.phase ? `<span class="tag">${esc(projectLabel(r))}</span>` : "",
         ].filter(Boolean).join("");
         const meta = [toMinguo(r.date), r.counterparty, r.payMethod, r.note].filter(Boolean).join(" · ");
         return `<div class="item"><div class="main">
@@ -2274,6 +2330,15 @@ function render(){
           <button class="mini del" data-act="delcat" data-val="${c.id}">刪除</button>
         </div>`;
       }).join("")}
+    </div>
+    <div class="card">
+      <div class="sumhead">案件清單（記一筆的「案件」下拉選單）</div>
+      <div class="taxnote" style="margin:0 0 6px">在記一筆選「＋ 新增案件…」就會加進來。還有紀錄用到的案件不能移除。</div>
+      ${projectList().length ? projectList().map(p=>{
+        const n = state.records.filter(r=>(r.project||"")===p).length;
+        return `<div class="sumrow"><span>${esc(p)}<span class="tag">${n} 筆</span></span>
+          ${n ? "" : `<button class="mini del" data-act="delproject" data-val="${esc(p)}">移除</button>`}</div>`;
+      }).join("") : `<div class="empty">還沒有案件</div>`}
     </div>`;
   }
 
