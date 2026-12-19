@@ -81,6 +81,12 @@
   .banner.ok{background:#f0fdf4;border:1px solid #86efac;color:#166534;}
   .pillbtn{display:inline-block;padding:5px 10px;margin:4px 4px 0 0;border-radius:16px;border:1px solid var(--line2);background:#fff;font-size:12.5px;cursor:pointer;font-family:inherit;color:var(--text);}
   .pillbtn.active{background:var(--dark);color:#fff;border-color:var(--dark);}
+  .catpill{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;}
+  .catpill .dot{width:7px;height:7px;border-radius:50%;flex:none;}
+  .catpill .cnt{font-size:11px;color:var(--muted);}
+  .catpill.active .cnt{color:#d6d3c8;}
+  .clickrow{cursor:pointer;}
+  .clickrow:hover{background:#faf9f5;}
   .taxrow{padding:10px 0;border-bottom:1px solid #f1efe8;}
   .taxrow:last-child{border-bottom:none;}
   .taxrow .tname{font-size:14px;font-weight:600;margin-bottom:3px;}
@@ -302,6 +308,9 @@ let state = {
   showExtra:false,
   filterYear:"all",
   filterMonth:"all",
+  filterCat:"all",     // 明細篩選：all / type:income / type:expense / tax:XX / 科目id
+  filterProject:"all", // 明細篩選：案號
+  filterQ:"",          // 明細篩選：關鍵字
   f:blankForm(),
   af:blankAsset(),
   newCat:{name:"",type:"expense",taxCode:"99"},
@@ -442,6 +451,35 @@ function filtered(yearOverride, monthOverride){
     if(fm!=="all" && monthKey(r.date).slice(5)!==fm) return false;
     return true;
   });
+}
+
+// 明細頁專用：在年度/月份之外，再依科目、案號、關鍵字篩選
+function matchCat(r, fc){
+  if(fc==="all") return true;
+  if(fc==="type:income") return r.type==="income";
+  if(fc==="type:expense") return r.type==="expense";
+  if(fc.startsWith("tax:")) return r.type==="expense" && inferTaxCode(catObj(r.catId))===fc.slice(4);
+  return r.catId===fc;
+}
+function listFiltered(opts={}){
+  const q = (state.filterQ||"").trim().toLowerCase();
+  return filtered().filter(r=>{
+    if(!opts.ignoreCat && !matchCat(r, state.filterCat)) return false;
+    if(state.filterProject!=="all" && (r.project||"")!==state.filterProject) return false;
+    if(q){
+      const hay = [catName(r.catId), r.note, r.counterparty, r.project, r.voucherNo, r.payMethod, String(r.amount), toMinguo(r.date)]
+        .filter(Boolean).join(" ").toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function filterCatLabel(fc){
+  if(fc==="all") return "全部科目";
+  if(fc==="type:income") return "全部收入";
+  if(fc==="type:expense") return "全部支出";
+  if(fc.startsWith("tax:")){ const p=PNL_CODES.find(x=>x.code===fc.slice(4)); return p?`損益表 ${p.name}`:fc; }
+  return catName(fc);
 }
 
 function totals(list){
@@ -1403,6 +1441,9 @@ el.addEventListener("click", e=>{
   else if(a==="export") exportExcel();
   else if(a==="exportcsv") exportIncomeCSV();
   else if(a==="pickyear"){ state.filterYear=v; state.filterMonth="all"; render(); }
+  else if(a==="fcat"){ state.filterCat = (state.filterCat===v && v!=="all") ? "all" : v; render(); }
+  else if(a==="gocat"){ state.filterCat=v; state.filterProject="all"; state.filterQ=""; state.tab="list"; render(); window.scrollTo(0,0); }
+  else if(a==="clearfilters"){ state.filterCat="all"; state.filterProject="all"; state.filterQ=""; render(); }
   else if(a==="newcattype"){ state.newCat.type=v; render(); }
   else if(a==="addcat") addCat();
   else if(a==="addstdcats") addStandardArchCategories();
@@ -1456,6 +1497,8 @@ el.addEventListener("change", e=>{
   else if(path==="f.payMethod"){ state.f.payMethod=val; }
   else if(path==="filterYear"){ state.filterYear=val; render(); }
   else if(path==="filterMonth"){ state.filterMonth=val; render(); }
+  else if(path==="filterCat"){ state.filterCat=val; render(); }
+  else if(path==="filterProject"){ state.filterProject=val; render(); }
   else if(path==="newCat.taxCode"){ state.newCat.taxCode=val; }
   else if(path==="s.orgType"){ state.settings.orgType=val; render(); }
   else if(path==="s.geminiModel"){ state.settings.geminiModel=val; }
@@ -1476,6 +1519,11 @@ el.addEventListener("change", e=>{
 el.addEventListener("input", e=>{
   const t=e.target.closest("[data-model]"); if(!t) return;
   const path=t.dataset.model, val=t.value;
+  if(path==="filterQ"){
+    state.filterQ=val;
+    if(!e.isComposing) rerenderKeepSearchFocus(t); // 中文輸入法組字中不重繪
+    return;
+  }
   if(path==="f.date") state.f.date=val;
   else if(path==="f.amount"){
     state.f.amount=val;
@@ -1524,6 +1572,19 @@ el.addEventListener("input", e=>{
     state.settings.voluntaryPension[yr] = Math.max(0, parseFloat(val)||0);
   }
 });
+
+el.addEventListener("compositionend", e=>{
+  const t=e.target.closest('[data-model="filterQ"]'); if(!t) return;
+  state.filterQ=t.value;
+  rerenderKeepSearchFocus(t);
+});
+
+function rerenderKeepSearchFocus(t){
+  const pos = t.selectionStart;
+  render();
+  const n = el.querySelector('[data-model="filterQ"]');
+  if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(_){} }
+}
 
 // ===== 畫面渲染 =====
 function render(){
@@ -1751,12 +1812,68 @@ function render(){
 
   // ===== 頁籤 2: 明細 =====
   else if(state.tab==="list"){
-    const list = filtered();
-    body = filterBar +
+    const list = listFiltered();
+    const lt = totals(list);
+    const scope = filtered();
+    // 科目下拉：只列出本年度/月份有資料的科目與損益表代碼
+    const usedCat = {};
+    for(const r of scope){ (usedCat[r.catId] ||= {n:0, amt:0, type:r.type}); usedCat[r.catId].n++; usedCat[r.catId].amt += r.amount; }
+    const catOpts = type => state.categories.filter(c=>c.type===type && usedCat[c.id])
+      .concat(Object.keys(usedCat).filter(id=>!catObj(id) && usedCat[id].type===type).map(id=>({id, name:"(已刪除科目)"})))
+      .map(c=>`<option value="${c.id}"${state.filterCat===c.id?" selected":""}>${esc(c.name)}（${usedCat[c.id].n}）</option>`).join("");
+    const usedTax = [...new Set(scope.filter(r=>r.type==="expense").map(r=>inferTaxCode(catObj(r.catId))))];
+    const taxOpts = PNL_CODES.filter(p=>usedTax.includes(p.code))
+      .map(p=>`<option value="tax:${p.code}"${state.filterCat==="tax:"+p.code?" selected":""}>${esc(p.name)}</option>`).join("");
+    // 若目前選的科目在本範圍沒資料，仍保留在下拉中，避免畫面跳掉
+    const keepOpt = (state.filterCat!=="all" && !state.filterCat.startsWith("type:") && !state.filterCat.startsWith("tax:") && !usedCat[state.filterCat])
+      ? `<option value="${esc(state.filterCat)}" selected>${esc(filterCatLabel(state.filterCat))}（0）</option>` : "";
+    const projects = [...new Set(scope.map(r=>r.project||"").filter(Boolean))].sort();
+    if(state.filterProject!=="all" && !projects.includes(state.filterProject)) projects.unshift(state.filterProject);
+
+    const filterBar2 = `<div class="filters">
+      <select data-model="filterCat">
+        <option value="all"${state.filterCat==="all"?" selected":""}>全部科目</option>
+        <option value="type:income"${state.filterCat==="type:income"?" selected":""}>只看收入</option>
+        <option value="type:expense"${state.filterCat==="type:expense"?" selected":""}>只看支出</option>
+        ${keepOpt}
+        ${catOpts("income") ? `<optgroup label="收入科目">${catOpts("income")}</optgroup>` : ""}
+        ${catOpts("expense") ? `<optgroup label="支出科目">${catOpts("expense")}</optgroup>` : ""}
+        ${taxOpts ? `<optgroup label="國稅局損益表項目">${taxOpts}</optgroup>` : ""}
+      </select>
+      ${projects.length ? `<select data-model="filterProject">
+        <option value="all"${state.filterProject==="all"?" selected":""}>全部案號</option>
+        ${projects.map(p=>`<option value="${esc(p)}"${state.filterProject===p?" selected":""}>${esc(p)}</option>`).join("")}
+      </select>` : ""}
+    </div>
+    <div class="field"><input type="search" value="${esc(state.filterQ)}" placeholder="🔍 搜尋備註、對象、案號、憑證號碼、金額…" data-model="filterQ"></div>`;
+
+    // 依科目小計（點選即篩選；不受目前科目篩選影響，方便切換）
+    const subtotalBase = listFiltered({ignoreCat:true});
+    const sub = {};
+    for(const r of subtotalBase){ (sub[r.catId] ||= {n:0, amt:0, type:r.type}); sub[r.catId].n++; sub[r.catId].amt += r.amount; }
+    const subIds = Object.keys(sub).sort((a,b)=> (sub[a].type===sub[b].type ? sub[b].amt-sub[a].amt : (sub[a].type==="income"?-1:1)));
+    const subtotalCard = subIds.length ? `<div class="card" style="padding:12px 13px">
+      <div class="sumhead" style="margin-bottom:4px"><span>依科目小計 <span class="tag">點選看明細</span></span>
+        ${state.filterCat!=="all" ? `<button class="mini" data-act="fcat" data-val="all">顯示全部</button>` : ""}</div>
+      ${subIds.map(id=>{
+        const s = sub[id], on = state.filterCat===id;
+        return `<button class="pillbtn catpill${on?" active":""}" data-act="fcat" data-val="${esc(id)}">
+          <span class="dot" style="background:${s.type==="income"?"var(--inc)":"var(--exp)"}"></span>${esc(catName(id))}
+          <span class="cnt">${s.n}筆</span> <b>${fmt(s.amt)}</b></button>`;
+      }).join("")}
+    </div>` : "";
+
+    const anyFilter = state.filterCat!=="all" || state.filterProject!=="all" || (state.filterQ||"").trim();
+    const filterNote = anyFilter ? `<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span>篩選：<b>${esc([state.filterCat!=="all"?filterCatLabel(state.filterCat):"", state.filterProject!=="all"?`案號 ${state.filterProject}`:"", (state.filterQ||"").trim()?`「${state.filterQ.trim()}」`:""].filter(Boolean).join(" ＋ "))}</b>
+      · 共 ${list.length} 筆</span>
+      <button class="mini" data-act="clearfilters">清除篩選</button></div>` : "";
+
+    body = filterBar + filterBar2 + subtotalCard + filterNote +
       statRow(
-        {l:"收入總額",v:t.inc,c:"var(--inc)"},
-        {l:"支出(帳載)",v:t.exp,c:"var(--exp)"},
-        {l:"帳載淨額",v:t.net,c:t.net>=0?"var(--inc)":"var(--exp)"}
+        {l:"收入總額",v:lt.inc,c:"var(--inc)"},
+        {l:"支出(帳載)",v:lt.exp,c:"var(--exp)"},
+        {l:anyFilter?"篩選淨額":"帳載淨額",v:lt.net,c:lt.net>=0?"var(--inc)":"var(--exp)"}
       ) +
       `<div class="row" style="margin-bottom:12px">
         <button class="export" style="margin-bottom:0;flex:2" data-act="export">⬇ 匯出 Excel（日記帳＋損益表）</button>
@@ -1900,8 +2017,9 @@ function render(){
             let statusTag = `<span class="tag inc">正常</span>`;
             if(r.over > 0) statusTag = `<span class="tag exp">超限 −${fmt(r.over)}</span>`;
             else if(r.book > r.adj) statusTag = `<span class="tag warn">合用調減</span>`;
-            return `<tr>
-              <td>${esc(r.name)}</td>
+            const linkable = r.code!=="17"; // 折舊來自財產目錄，不在明細裡
+            return `<tr${linkable?` class="clickrow" data-act="gocat" data-val="tax:${r.code}" title="點選看這一項的明細"`:""}>
+              <td>${esc(r.name)}${linkable?" ›":""}</td>
               <td>${fmt(r.book)}</td>
               <td>${fmt(r.adj)}</td>
               <td>${pct} ${statusTag}</td>
@@ -1943,9 +2061,9 @@ function render(){
         <button class="export sec" style="margin-bottom:0;flex:1" data-act="exportcsv">收入明細 CSV</button>
       </div>` +
       taxSection +
-      `<div class="card"><div class="sumhead">各科目彙總（含佔收入比例）</div>
-      ${cs.length ? cs.map(c=>`<div class="sumrow">
-        <span>${esc(c.name)}<span class="tag">${c.type==="income"?"收":"支"}</span>${c.taxCode?`<span class="tag">(${c.taxCode})</span>`:""}</span>
+      `<div class="card"><div class="sumhead"><span>各科目彙總（含佔收入比例）</span><span class="tag">點選看明細</span></div>
+      ${cs.length ? cs.map(c=>`<div class="sumrow clickrow" data-act="gocat" data-val="${esc(c.id)}">
+        <span>${esc(c.name)} ›<span class="tag">${c.type==="income"?"收":"支"}</span>${c.taxCode?`<span class="tag">(${c.taxCode})</span>`:""}</span>
         <span style="color:${c.type==="income"?"var(--inc)":"var(--exp)"};font-variant-numeric:tabular-nums;text-align:right">
           ${fmt(c.book)}${c.type==="expense" && t.inc>0 ? ` <span class="tag">${(c.adj/t.inc*100).toFixed(1)}%</span>` : ""}${c.type==="expense" && c.book!==c.adj ? ` <span class="tag info">自調 ${fmt(c.adj)}</span>` : ""}
         </span>
