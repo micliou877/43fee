@@ -285,7 +285,9 @@ function blankForm(){
   return {
     date: todayISO(), type:"expense", cat:"", amount:"", note:"",
     ratio:"100", withholding:"", travelSub:"transport_lodging", travelDays:"1",
-    passThrough:false, voucherNo:"", counterparty:"", payMethod:"", project:""
+    passThrough:false, voucherNo:"", counterparty:"", payMethod:"", project:"",
+    whMode:"none", // 收入代扣：none 沒扣稅 / auto10 輸入實收自動算 10% / manual 自己填
+    net:""         // whMode=auto10 時：實際收到的金額
   };
 }
 function blankAsset(){
@@ -712,11 +714,37 @@ function computeAnnualTaxReport(targetYear, listOverride){
 }
 
 // ===== 記錄操作 =====
+// 業主代扣 10%：由實收金額反推總額與代扣稅額
+function calcGrossFromNet(net){
+  const n = parseFloat(net);
+  if(isNaN(n) || n<=0) return null;
+  const gross = Math.round(n / 0.9);
+  return {net:n, gross, withholding: gross - n};
+}
+
+function whCalcHTML(net){
+  const g = calcGrossFromNet(net);
+  if(!g) return `<div class="taxnote" style="margin-top:0">輸入實際收到的金額，會自動算出代扣稅額和要申報的收入總額，記成一筆就好，不用另外記稅額。</div>`;
+  return `<div class="sumrow" style="padding:4px 0;border:none"><span>實際收到</span><b style="font-variant-numeric:tabular-nums">${fmt(g.net)}</b></div>
+    <div class="sumrow" style="padding:4px 0;border:none"><span>＋ 業主代扣稅額（10%）</span><b style="font-variant-numeric:tabular-nums">${fmt(g.withholding)}</b></div>
+    <div class="sumrow" style="padding:6px 0 2px;border-top:1px solid var(--line2);border-bottom:none"><span><b>＝ 申報收入總額</b></span><b style="color:var(--inc);font-variant-numeric:tabular-nums">${fmt(g.gross)}</b></div>
+    <div class="taxnote" style="margin-top:4px">會記成一筆收入 ${fmt(g.gross)} 元，代扣稅額 ${fmt(g.withholding)} 元另外累計，報綜所稅時可抵稅。</div>`;
+}
+
 function submitRecord(){
-  const f=state.f, amt=parseFloat(f.amount);
+  const f=state.f;
+  if(f.type==="income" && f.whMode==="auto10"){
+    const g = calcGrossFromNet(f.net);
+    if(!g){ alert("請填寫實際收到的金額"); return; }
+    f.amount = String(g.gross); f.withholding = String(g.withholding);
+  } else if(f.type==="income" && f.whMode==="none"){
+    f.withholding = "";
+  }
+  const amt=parseFloat(f.amount);
   if(!f.date||!f.cat||isNaN(amt)||amt<=0){ alert("請填寫日期、科目與正確金額"); return; }
   const ratio = f.type==="expense" ? Math.min(100, Math.max(0, parseFloat(f.ratio)||0)) : 100;
   const withholding = f.type==="income" ? Math.max(0, parseFloat(f.withholding)||0) : 0;
+  if(withholding >= amt){ alert("扣繳稅額不能大於或等於收入總額"); return; }
   const c = catObj(f.cat);
   const code = inferTaxCode(c);
 
@@ -761,7 +789,15 @@ function startEdit(id){
     counterparty: r.counterparty || "",
     payMethod: r.payMethod || "",
     project: r.project || "",
+    whMode: "none", net: "",
   };
+  const wh = Number(r.withholding)||0;
+  if(r.type==="income" && wh>0){
+    const net = r.amount - wh;
+    const g = calcGrossFromNet(net);
+    if(g && g.gross===r.amount){ state.f.whMode="auto10"; state.f.net=String(net); }
+    else state.f.whMode="manual";
+  }
   state.showExtra = !!(r.voucherNo || r.counterparty || r.payMethod || r.project || r.passThrough);
   state.tab="entry"; render();
 }
@@ -991,6 +1027,7 @@ async function scanReceiptWithAI(file){
       cat: matchedCat ? matchedCat.id : state.f.cat,
       amount: parsed.amount > 0 ? String(parsed.amount) : "",
       withholding: parsed.withholding > 0 ? String(parsed.withholding) : "",
+      whMode: parsed.withholding > 0 ? "manual" : "none", net: "",
       note: parsed.note,
       ratio: String(parsed.ratio),
       travelSub: parsed.travelSub,
@@ -1184,6 +1221,7 @@ function loadBatchItemToForm(id){
     date: d.date, type: d.type, cat: d.catId,
     amount: d.amount > 0 ? String(d.amount) : "",
     withholding: d.withholding > 0 ? String(d.withholding) : "",
+    whMode: d.withholding > 0 ? "manual" : "none", net: "",
     note: d.note || "",
     ratio: String(d.ratio ?? 100),
     travelSub: d.travelSub || "transport_lodging",
@@ -1425,6 +1463,18 @@ el.addEventListener("click", e=>{
     render();
   }
   else if(a==="setratio"){ state.f.ratio=v; render(); }
+  else if(a==="whmode"){
+    const f=state.f, prev=f.whMode;
+    if(v==="auto10" && prev!=="auto10"){
+      // 從其他模式切過來：把已填金額當成實收（若原本有扣繳則用總額−扣繳）
+      const amt=parseFloat(f.amount)||0, wh=parseFloat(f.withholding)||0;
+      if(amt>0) f.net = String(amt - (prev==="manual"?wh:0));
+    } else if(v!=="auto10" && prev==="auto10"){
+      const g=calcGrossFromNet(f.net);
+      if(g){ f.amount=String(v==="manual"?g.gross:g.net); f.withholding=v==="manual"?String(g.withholding):""; }
+    }
+    f.whMode=v; render();
+  }
   else if(a==="gross10"){
     const net = parseFloat(state.f.amount);
     if(isNaN(net)||net<=0){ alert("請先在金額欄輸入銀行實收金額（已扣 10% 後）"); return; }
@@ -1522,6 +1572,12 @@ el.addEventListener("input", e=>{
   if(path==="filterQ"){
     state.filterQ=val;
     if(!e.isComposing) rerenderKeepSearchFocus(t); // 中文輸入法組字中不重繪
+    return;
+  }
+  if(path==="f.net"){
+    state.f.net=val;
+    const box=document.getElementById("whCalc");
+    if(box) box.innerHTML = whCalcHTML(val);
     return;
   }
   if(path==="f.date") state.f.date=val;
@@ -1717,25 +1773,34 @@ function render(){
         ${cs.map(c=>`<option value="${c.id}"${state.f.cat===c.id?" selected":""}>${esc(c.name)}</option>`).join("")}
       </select></div>
 
+      ${state.f.type==="income" ? `
+      <div class="field"><label class="lbl">業主有沒有代扣稅？</label><div class="seg">
+        <button class="segbtn ${state.f.whMode==="none"?"on":""}" data-act="whmode" data-val="none">沒有扣稅</button>
+        <button class="segbtn ${state.f.whMode==="auto10"?"on":""}" data-act="whmode" data-val="auto10">代扣 10%（自動算）</button>
+        <button class="segbtn ${state.f.whMode==="manual"?"on":""}" data-act="whmode" data-val="manual">自己填</button>
+      </div></div>
+      ${state.f.whMode==="auto10" ? `
       <div class="field">
-        <label class="lbl">${state.f.type==="income"?"收入總額（含扣繳稅額）":"支出金額（憑證總額）"}</label>
+        <label class="lbl">實際收到的金額（已被扣 10% 後）</label>
+        <input type="number" inputmode="decimal" value="${state.f.net}" placeholder="例：202500" data-model="f.net">
+      </div>
+      <div class="subpanel" id="whCalc">${whCalcHTML(state.f.net)}</div>
+      ` : `
+      <div class="field">
+        <label class="lbl">${state.f.whMode==="manual"?"收入總額（實收＋扣繳稅額）":"收入金額"}</label>
         <input type="number" inputmode="decimal" value="${state.f.amount}" placeholder="0" data-model="f.amount">
       </div>
-
-      ${state.f.type==="income" ? `
-      <div class="subpanel">
-        <div class="row2">
-          <div class="field" style="margin-bottom:0">
-            <label class="lbl">扣繳稅額（10%，選填）</label>
-            <input type="number" inputmode="decimal" value="${state.f.withholding}" placeholder="0" data-model="f.withholding">
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label class="lbl">快速換算</label>
-            <button class="ghost" style="width:100%;padding:10px 6px;font-size:13px" data-act="gross10">以實收反推 10% 總額</button>
-          </div>
-        </div>
-        <div class="taxnote" style="margin-top:6px">公會或業主已扣繳 10% 時，申報收入須填「總額（實收＋扣繳稅額）」，扣繳稅額另累計供綜所稅抵稅。</div>
-      </div>` : ""}
+      ${state.f.whMode==="manual" ? `
+      <div class="field">
+        <label class="lbl">扣繳稅額</label>
+        <input type="number" inputmode="decimal" value="${state.f.withholding}" placeholder="0" data-model="f.withholding">
+        <div class="taxnote" style="margin-top:4px">金額不是剛好 10% 時用這裡，例如扣繳憑單上的數字。</div>
+      </div>` : ""}`}
+      ` : `
+      <div class="field">
+        <label class="lbl">支出金額（憑證總額）</label>
+        <input type="number" inputmode="decimal" value="${state.f.amount}" placeholder="0" data-model="f.amount">
+      </div>`}
 
       ${state.f.type==="expense" && curCode==="04" ? `
       <div class="subpanel">
