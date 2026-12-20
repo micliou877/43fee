@@ -113,6 +113,8 @@
   .batch-item.saved{opacity:.55;background:#f7f6f1;}
   .batch-top{display:flex;gap:10px;align-items:flex-start;}
   .batch-top img{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);flex-shrink:0;}
+  .filebadge{width:56px;height:56px;border-radius:8px;border:1px solid var(--line2);background:#fff;flex-shrink:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10.5px;line-height:1.3;color:var(--muted);padding:3px;overflow:hidden;word-break:break-all;}
+  .filebadge.sm{width:52px;height:52px;}
   .batch-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;}
   .batch-grid input,.batch-grid select{padding:6px 8px;font-size:13px;border-radius:8px;}
   .batch-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;}
@@ -936,6 +938,43 @@ function compressImageToBase64(file, maxSide=1400, quality=0.82){
   });
 }
 
+// 判斷檔案種類：一般圖片 / HEIC（iPhone 照片）/ PDF
+function aiFileKind(file){
+  const t = (file.type || "").toLowerCase();
+  const n = (file.name || "").toLowerCase();
+  if(t === "application/pdf" || n.endsWith(".pdf")) return "pdf";
+  if(t === "image/heic" || t === "image/heif" || n.endsWith(".heic") || n.endsWith(".heif")) return "heic";
+  return "image";
+}
+
+function readFileAsBase64(file){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("讀取檔案失敗"));
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.readAsDataURL(file);
+  });
+}
+
+// 把要給 AI 辨識的檔案轉成 { dataUrl(預覽用，可為空), base64, mimeType, label }
+// 一般圖片：壓縮成 JPEG。HEIC：瀏覽器能解（Safari）就轉 JPEG，不能（Chrome/Edge）就原檔送 Gemini。PDF：原檔送 Gemini。
+const AI_MAX_RAW_BYTES = 14 * 1024 * 1024; // Gemini 單次請求上限約 20MB（base64 會膨脹約 1/3）
+async function prepareFileForAI(file){
+  const kind = aiFileKind(file);
+  if(kind === "image") return {...await compressImageToBase64(file), label:""};
+  if(kind === "heic"){
+    try{ return {...await compressImageToBase64(file), label:""}; }
+    catch(_){ /* 此瀏覽器無法解碼 HEIC，改送原檔 */ }
+  }
+  if(file.size > AI_MAX_RAW_BYTES){
+    throw new Error(`檔案太大（${(file.size/1024/1024).toFixed(1)} MB），請小於 14 MB；PDF 可只留收據那幾頁`);
+  }
+  const base64 = await readFileAsBase64(file);
+  if(kind === "pdf") return { dataUrl:"", base64, mimeType:"application/pdf", label:"📄 PDF" };
+  const heif = (file.type||"").toLowerCase()==="image/heif" || (file.name||"").toLowerCase().endsWith(".heif");
+  return { dataUrl:"", base64, mimeType: heif ? "image/heif" : "image/heic", label:"🖼 HEIC" };
+}
+
 function normalizeMinguoDate(str){
   if(!str) return todayISO();
   const s = String(str).trim().replace(/[年.]/g,"-").replace(/[月]/g,"-").replace(/[日]/g,"");
@@ -977,7 +1016,7 @@ async function callGeminiForReceipt(img){
   const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
   const expNames = state.categories.filter(c=>c.type==="expense").map(c=>c.name);
   const incNames = state.categories.filter(c=>c.type==="income").map(c=>c.name);
-  const prompt = `你是台灣建築師事務所的專業稅務會計助理。請辨識這張收據、統一發票、高鐵/台鐵車票、加油單、帳單、或扣繳憑單/公會轉付單，並只回傳一個 JSON 物件（不要任何額外說明文字）。
+  const prompt = `你是台灣建築師事務所的專業稅務會計助理。請辨識這張收據、統一發票、高鐵/台鐵車票、機票收據、加油單、帳單、或扣繳憑單/公會轉付單，並只回傳一個 JSON 物件（不要任何額外說明文字）。${img.mimeType==="application/pdf" ? "\n這是一份 PDF，若有多頁，請以收據／發票上的付款總額為準，忽略條款說明頁。若金額為外幣，note 註明幣別與原幣金額，amount 填單據上的新臺幣金額（沒有新臺幣才填原幣數字）。" : ""}
 
 可選支出科目：${JSON.stringify(expNames)}
 可選收入科目：${JSON.stringify(incNames)}
@@ -1039,12 +1078,14 @@ async function scanReceiptWithAI(file){
     }
     return;
   }
-  state.ai = {busy:true, previewUrl:"", status:"壓縮圖片並上傳 AI 辨識中…", error:"", tip:""};
+  const kind = aiFileKind(file);
+  state.ai = {busy:true, previewUrl:"", previewLabel:"", status: kind==="image" ? "壓縮圖片並上傳 AI 辨識中…" : `讀取 ${kind==="pdf"?"PDF":"HEIC"} 並上傳 AI 辨識中…`, error:"", tip:""};
   render();
 
   try{
-    const img = await compressImageToBase64(file);
+    const img = await prepareFileForAI(file);
     state.ai.previewUrl = img.dataUrl;
+    state.ai.previewLabel = img.label ? `${img.label} ${file.name||""}` : "";
     render();
 
     const { parsed, matchedCat } = await callGeminiForReceipt(img);
@@ -1072,6 +1113,7 @@ async function scanReceiptWithAI(file){
     state.ai = {
       busy: false,
       previewUrl: img.dataUrl,
+      previewLabel: state.ai.previewLabel,
       status: `✅ 辨識完成！已自動填入表單（${matchedCat?.name||""} ${parsed.amount?fmt(parsed.amount)+" 元":""}），請核對後按「新增記錄」。`,
       error: "",
       tip: parsed.aiTip
@@ -1082,6 +1124,7 @@ async function scanReceiptWithAI(file){
     state.ai = {
       busy: false,
       previewUrl: state.ai.previewUrl,
+      previewLabel: state.ai.previewLabel,
       status: "",
       error: "辨識失敗：" + e.message,
       tip: ""
@@ -1124,7 +1167,7 @@ async function scanBatchReceiptsWithAI(fileList){
     state.ai.status = `正在辨識第 ${i+1} / ${newItems.length} 張（${item.fileName}）…`;
     render();
     try{
-      if(!item.img) item.img = await compressImageToBase64(item.file);
+      if(!item.img) item.img = await prepareFileForAI(item.file);
       const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
       item.data = {
         date: parsed.date,
@@ -1168,7 +1211,7 @@ async function retryBatchItem(id){
   item.status = "scanning"; item.error = "";
   render();
   try{
-    if(!item.img && item.file) item.img = await compressImageToBase64(item.file);
+    if(!item.img && item.file) item.img = await prepareFileForAI(item.file);
     const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
     item.data = {
       date: parsed.date, type: parsed.type,
@@ -1263,7 +1306,7 @@ function loadBatchItemToForm(id){
   };
   state.showExtra = !!(d.voucherNo || d.counterparty || d.payMethod);
   state.ai = {
-    busy:false, previewUrl: item.img?.dataUrl || "",
+    busy:false, previewUrl: item.img?.dataUrl || "", previewLabel: item.img?.label ? `${item.img.label} ${item.fileName||""}` : "",
     status: `已帶入「${item.fileName}」至下方表單，修改後按「新增記錄」即可。`,
     error:"", tip: d.aiTip || ""
   };
@@ -1728,13 +1771,13 @@ function render(){
         </div>
         <div class="ai-btns">
           <button class="ai-btn" data-act="scanCamera"${state.ai.busy?" disabled":""}>📷 拍照辨識</button>
-          <button class="ai-btn" data-act="scanGallery"${state.ai.busy?" disabled":""}>🖼 選取圖片（可多選）</button>
+          <button class="ai-btn" data-act="scanGallery"${state.ai.busy?" disabled":""}>🖼 選取圖片／PDF（可多選）</button>
         </div>
         <input type="file" id="aiCameraInput" accept="image/*" capture="environment" style="display:none">
-        <input type="file" id="aiGalleryInput" accept="image/*" multiple style="display:none">
+        <input type="file" id="aiGalleryInput" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple style="display:none">
         ${(state.ai.busy || state.ai.status || state.ai.error) ? `
           <div class="ai-preview">
-            ${state.ai.previewUrl ? `<img src="${state.ai.previewUrl}" alt="憑證預覽">` : ""}
+            ${state.ai.previewUrl ? `<img src="${state.ai.previewUrl}" alt="憑證預覽">` : (state.ai.previewLabel ? `<div class="filebadge">${esc(state.ai.previewLabel)}</div>` : "")}
             <div class="ai-msg">
               ${state.ai.busy ? `<b>⏳ ${esc(state.ai.status)}</b>` : ""}
               ${state.ai.status && !state.ai.busy ? `<div style="color:var(--inc)">${esc(state.ai.status)}</div>` : ""}
@@ -1752,7 +1795,7 @@ function render(){
               const bCats = d ? state.categories.filter(c=>c.type===d.type) : [];
               return `<div class="batch-item ${item.status==="saved"?"saved":""}">
                 <div class="batch-top">
-                  ${item.img?.dataUrl ? `<img src="${item.img.dataUrl}" alt="">` : ""}
+                  ${item.img?.dataUrl ? `<img src="${item.img.dataUrl}" alt="">` : (item.img?.label ? `<div class="filebadge sm">${esc(item.img.label)}</div>` : "")}
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12.5px;font-weight:600;display:flex;justify-content:space-between;gap:6px">
                       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.fileName)}</span>
