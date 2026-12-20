@@ -311,8 +311,29 @@ function blankForm(){
     phase:"",          // 收入期別（第一期、尾款…）
     projectSel:"",     // 案件下拉目前選項：""、案名、或 NEW_PROJECT
     whMode:"none", // 收入代扣：none 沒扣稅 / auto10 輸入實收自動算 10% / manual 自己填
-    net:""         // whMode=auto10 時：實際收到的金額
+    net:"",        // whMode=auto10 時：實際收到的金額
+    repeat:"1"     // 每月重複幾個月（1 = 不重複），例如雲端月費一次填 12 個月
   };
+}
+const REPEAT_OPTIONS = [1,2,3,4,5,6,7,8,9,10,11,12,18,24];
+// 同一天往後推 n 個月；遇到月底不足（例：1/31 → 2/28）取該月最後一天
+function addMonthsISO(iso, n){
+  const [y,m,d] = iso.split("-").map(Number);
+  const t = new Date(y, m-1+n, 1);
+  const last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+  return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(Math.min(d,last)).padStart(2,"0")}`;
+}
+function repeatDates(iso, n){ return Array.from({length:n}, (_,i)=>addMonthsISO(iso, i)); }
+function repeatPreviewHTML(f){
+  const n = parseInt(f.repeat,10)||1;
+  if(n<=1 || !f.date) return "";
+  const ds = repeatDates(f.date, n);
+  const amt = parseFloat(f.type==="income" && f.whMode==="auto10" ? (calcGrossFromNet(f.net)?.gross||0) : f.amount)||0;
+  const md = iso => `${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}`;
+  const years = [...new Set(ds.map(d=>d.slice(0,4)))];
+  return `將新增 <b>${n}</b> 筆：${ds[0].slice(0,4)}/${md(ds[0])} → ${ds[n-1].slice(0,4)}/${md(ds[n-1])}，每月 ${amt?fmt(amt):"—"} 元，合計 <b>${amt?fmt(amt*n):"—"}</b> 元`
+    + (years.length>1 ? `<div style="color:#92400e;margin-top:3px">⚠ 跨 ${years.join("、")} 年度：收付實現制以實際付款日入帳，若是一次預付整年，請改填一筆。</div>` : "")
+    + (f.voucherNo ? `<div style="color:var(--muted);margin-top:3px">憑證號碼只會填在第一筆。</div>` : "");
 }
 function blankAsset(){
   return {
@@ -798,7 +819,18 @@ function submitRecord(){
     rec.travelSub = f.travelSub || "transport_lodging";
     rec.travelDays = Math.max(1, parseInt(f.travelDays,10)||1);
   }
+  const repeatN = state.editingId ? 1 : Math.max(1, parseInt(f.repeat,10)||1);
   if(state.editingId) state.records = state.records.map(r=>r.id===state.editingId?rec:r);
+  else if(repeatN > 1){
+    const dates = repeatDates(f.date, repeatN);
+    const recs = dates.map((d,i)=>({
+      ...rec,
+      id: "r"+Date.now()+i+Math.random().toString(36).slice(2,6),
+      date: d,
+      voucherNo: i===0 ? rec.voucherNo : "", // 每月發票不同，只留第一筆
+    }));
+    state.records = [...state.records, ...recs];
+  }
   else state.records = [...state.records, rec];
   state.records.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
   resetForm(); state.tab="list"; save(); render();
@@ -1011,7 +1043,53 @@ function parseAiReceiptResponse(rawText){
   };
 }
 
-async function callGeminiForReceipt(img){
+// ===== Gemini 免費版限速處理 =====
+// 免費版每分鐘約 15 次：每次呼叫至少間隔 4.2 秒；碰到 429 依 Google 回覆的秒數自動等候重試（最多 3 次）。
+// 每日額度用完則不重試，直接提示。
+const GEMINI_MIN_GAP_MS = 4200;
+let geminiLastCallAt = 0;
+const sleep = ms => new Promise(r=>setTimeout(r, ms));
+async function waitWithCountdown(ms, onWait, reason){
+  const end = Date.now() + ms;
+  while(Date.now() < end){
+    const left = Math.ceil((end - Date.now())/1000);
+    if(onWait) onWait(`${reason}，${left} 秒後自動重試…`);
+    await sleep(Math.min(1000, end - Date.now()));
+  }
+}
+function geminiRetryDelayMs(data){
+  const info = (data?.error?.details || []).find(d=>String(d["@type"]||"").includes("RetryInfo"));
+  let sec = info?.retryDelay ? parseFloat(info.retryDelay) : NaN;
+  if(isNaN(sec)){
+    const m = String(data?.error?.message || "").match(/retry in ([\d.]+)\s*s/i);
+    sec = m ? parseFloat(m[1]) : 20;
+  }
+  return Math.min(65, Math.max(2, sec + 1)) * 1000;
+}
+async function geminiGenerate(model, apiKey, body, onWait){
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  for(let attempt = 0; ; attempt++){
+    const gap = geminiLastCallAt + GEMINI_MIN_GAP_MS - Date.now();
+    if(gap > 0) await sleep(gap);
+    geminiLastCallAt = Date.now();
+    const res = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+    const data = await res.json().catch(()=>({}));
+    if(res.ok) return data;
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    if(res.status === 429 || res.status === 503){
+      const raw = JSON.stringify(data);
+      if(/PerDay/i.test(raw)) throw new Error("今天的 Gemini 免費額度已用完，請明天再試，或到「設定/備份」換別的模型");
+      if(attempt < 3){
+        await waitWithCountdown(geminiRetryDelayMs(data), onWait, res.status===429 ? "Gemini 免費版每分鐘上限已到" : "Gemini 伺服器忙碌");
+        continue;
+      }
+      throw new Error(res.status===429 ? "Gemini 免費版每分鐘上限一直沒解除，請等一分鐘後按重試" : "Gemini 伺服器忙碌，請稍後重試");
+    }
+    throw new Error(msg);
+  }
+}
+
+async function callGeminiForReceipt(img, onWait){
   const apiKey = (state.settings.geminiApiKey || "").trim();
   const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
   const expNames = state.categories.filter(c=>c.type==="expense").map(c=>c.name);
@@ -1040,25 +1118,15 @@ async function callGeminiForReceipt(img){
   "aiTip": "若有報稅注意事項（如未打事務所統編、疑似個人消費、單筆超過8萬元需列財產目錄等）寫一句簡短中文提醒，沒有則空字串"
 }`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({
-      contents: [{
-        parts: [
-          { text: prompt },
-          { inline_data: { mime_type: img.mimeType, data: img.base64 } }
-        ]
-      }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
-    })
-  });
-  const data = await res.json();
-  if(!res.ok){
-    const msg = data?.error?.message || `HTTP ${res.status}`;
-    throw new Error(msg);
-  }
+  const data = await geminiGenerate(model, apiKey, {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: img.mimeType, data: img.base64 } }
+      ]
+    }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+  }, onWait);
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if(!rawText) throw new Error("AI 未回傳辨識結果，請確認圖片清晰後重試");
 
@@ -1088,7 +1156,7 @@ async function scanReceiptWithAI(file){
     state.ai.previewLabel = img.label ? `${img.label} ${file.name||""}` : "";
     render();
 
-    const { parsed, matchedCat } = await callGeminiForReceipt(img);
+    const { parsed, matchedCat } = await callGeminiForReceipt(img, msg=>{ state.ai.status = msg; render(); });
 
     state.f = {
       ...state.f,
@@ -1168,7 +1236,7 @@ async function scanBatchReceiptsWithAI(fileList){
     render();
     try{
       if(!item.img) item.img = await prepareFileForAI(item.file);
-      const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
+      const { parsed, matchedCat } = await callGeminiForReceipt(item.img, msg=>{ state.ai.status = `第 ${i+1} / ${newItems.length} 張：${msg}`; render(); });
       item.data = {
         date: parsed.date,
         type: parsed.type,
@@ -1193,9 +1261,6 @@ async function scanBatchReceiptsWithAI(fileList){
       failCount++;
     }
     render();
-    if(i < newItems.length - 1){
-      await new Promise(r=>setTimeout(r, 350));
-    }
   }
   state.ai = {
     busy: false, previewUrl:"",
@@ -1212,7 +1277,8 @@ async function retryBatchItem(id){
   render();
   try{
     if(!item.img && item.file) item.img = await prepareFileForAI(item.file);
-    const { parsed, matchedCat } = await callGeminiForReceipt(item.img);
+    const { parsed, matchedCat } = await callGeminiForReceipt(item.img, msg=>{ item.error = msg; render(); });
+    item.error = "";
     item.data = {
       date: parsed.date, type: parsed.type,
       catId: matchedCat ? matchedCat.id : (state.categories.find(c=>c.type===parsed.type)?.id || ""),
@@ -1319,14 +1385,7 @@ async function testGeminiKey(){
   if(!apiKey){ alert("請先貼上 Gemini API Key"); return; }
   const model = state.settings.geminiModel || "gemini-3.5-flash-lite";
   try{
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ contents:[{ parts:[{ text:"請回覆 OK" }] }] })
-    });
-    const data = await res.json();
-    if(!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    await geminiGenerate(model, apiKey, { contents:[{ parts:[{ text:"請回覆 OK" }] }] });
     alert(`✅ 連線成功！模型 ${model} 可正常使用。記得按「儲存 AI 設定」同步到雲端。`);
   }catch(e){
     alert("❌ 連線失敗：" + e.message);
@@ -1622,6 +1681,7 @@ el.addEventListener("change", e=>{
   if(path==="f.cat"){ state.f.cat=val; render(); }
   else if(path==="f.projectSel"){ state.f.projectSel=val; if(val!==NEW_PROJECT) state.f.project=""; render(); if(val===NEW_PROJECT) el.querySelector('[data-model="f.project"]')?.focus(); }
   else if(path==="f.phase"){ state.f.phase=val; }
+  else if(path==="f.repeat"){ state.f.repeat=val; render(); }
   else if(path==="f.travelSub"){ state.f.travelSub=val; render(); }
   else if(path==="f.payMethod"){ state.f.payMethod=val; }
   else if(path==="filterYear"){ state.filterYear=val; render(); }
@@ -1657,7 +1717,11 @@ el.addEventListener("input", e=>{
     state.f.net=val;
     const box=document.getElementById("whCalc");
     if(box) box.innerHTML = whCalcHTML(val);
+    const rp=document.getElementById("repeatPreview"); if(rp) rp.innerHTML = repeatPreviewHTML(state.f);
     return;
+  }
+  if(path==="f.date"||path==="f.amount"||path==="f.net"||path==="f.voucherNo"){
+    queueMicrotask(()=>{ const rp=document.getElementById("repeatPreview"); if(rp) rp.innerHTML = repeatPreviewHTML(state.f); });
   }
   if(path==="f.date") state.f.date=val;
   else if(path==="f.amount"){
@@ -1806,6 +1870,7 @@ function render(){
                       ${item.status==="error"?`<span class="tag exp">失敗</span>`:""}
                     </div>
                     ${item.status==="error"?`<div style="font-size:12px;color:var(--exp);margin-top:4px">${esc(item.error)}</div>`:""}
+                    ${item.status==="scanning"&&item.error?`<div style="font-size:12px;color:#92400e;margin-top:4px">⏳ ${esc(item.error)}</div>`:""}
                     ${d ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px">
                       ${[d.voucherNo, d.counterparty, d.payMethod, d.withholding>0?`扣繳${fmt(d.withholding)}`:""].filter(Boolean).map(esc).join(" · ")}
                     </div>` : ""}
@@ -1967,8 +2032,16 @@ function render(){
         </label>
       </div>` : ""}
 
+      ${!state.editingId ? `
+      <div class="field">
+        <label class="lbl">每月重複（月費、訂閱、租金等）</label>
+        <select data-model="f.repeat">
+          ${REPEAT_OPTIONS.map(n=>`<option value="${n}"${String(n)===String(state.f.repeat)?" selected":""}>${n===1?"不重複，只記這一筆":`連續 ${n} 個月（每月同一天）`}</option>`).join("")}
+        </select>
+        <div id="repeatPreview" style="font-size:12.5px;margin-top:4px;color:var(--muted)">${repeatPreviewHTML(state.f)}</div>
+      </div>` : ""}
       <div class="row">
-        <button class="primary" data-act="submit">${state.editingId?"儲存修改":"新增記錄"}</button>
+        <button class="primary" data-act="submit">${state.editingId?"儲存修改":((parseInt(state.f.repeat,10)||1)>1?`新增 ${parseInt(state.f.repeat,10)} 筆記錄`:"新增記錄")}</button>
         ${state.editingId?`<button class="ghost" data-act="cancel">取消</button>`:""}
       </div>
     </div>`;
